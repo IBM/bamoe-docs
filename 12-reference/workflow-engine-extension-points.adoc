@@ -1,0 +1,1235 @@
+= Workflow Engine programmatic extension points reference
+include::../_partials/attributes.adoc[]
+include::../_styles/images.adoc[]
+
+{PRODUCT} provides multiple programmatic extension points to extend and customize the Workflow Engine using custom Java code and developer APIs. These extension points allow you to execute custom task logic, intercept engine and user task lifecycle events, automate task assignments, customize human task state machines, calculate business-aware calendar deadlines, and export runtime event streams directly to external systems.
+
+Each extension point is registered using the dependency injection mechanism native to your target runtime framework, such as Contexts and Dependency Injection in Quarkus or Spring `@Component` scanning in Spring Boot.
+
+The following table provides an overview of the supported programmatic extension points in the {PRODUCT_SHORT} Workflow Engine:
+
+.Workflow Engine programmatic extension points overview
+[cols="20%,25%,35%,20%",options="header"]
+|===
+|Extension point |Interface or base class |Purpose |Registration mechanism
+
+|xref:#work-item-handler[Work Item Handler]
+|`DefaultKogitoWorkItemHandler`
+|Executes custom Java logic or integrates external services when entering a BPMN Custom Task node.
+|`DefaultWorkItemHandlerConfig` using `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+
+|xref:#process-event-listener[Process Event Listener]
+|`ProcessEventListener`, `DefaultProcessEventListener`
+|Intercepts real-time workflow lifecycle events to produce audit trails, capture metrics, or inject distributed tracing spans.
+|`@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+
+|xref:#user-task-event-listener[User Task Event Listener]
+|`UserTaskEventListener`
+|Captures human task lifecycle status changes, assignment updates, deadline notifications, and variable mutations.
+|`@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+
+|xref:#user-task-assignment-strategy[User Task Assignment Strategy]
+|`BasicUserTaskAssignmentStrategy`, `UserTaskAssignmentStrategy`
+|Programmatically computes potential owners and automatically assigns an actual owner to a user task at runtime.
+|`@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+
+|xref:#user-task-lifecycle[User Task Lifecycle]
+|`UserTaskLifeCycle`
+|Replaces the built-in human task state machine with a custom state machine, transitions, and executors.
+|`@Singleton` in Quarkus or `@Component` in Spring Boot.
+
+|xref:#business-calendar[Business Calendar]
+|`BusinessCalendar`
+|Computes business-day durations and dynamic deadline timestamps by accounting for working hours, holidays, and weekends.
+|Configuration property `kogito.processes.businessCalendar` in `application.properties`.
+
+|xref:#event-publisher[Custom Event Publisher]
+|`EventPublisher`
+|Exports engine execution events directly to external stores at transaction boundaries.
+|`@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+|===
+
+[#work-item-handler]
+== Work Item Handler
+
+A Work Item Handler enables developers to execute arbitrary Java logic, call external microservices and APIs, such as REST, Kafka, gRPC, or mainframe protocols, or integrate legacy enterprise backends when a process instance reaches a BPMN Custom Task node. When a workflow token arrives at a custom task node, the Workflow Engine delegates execution to the registered handler instance. The handler reads input parameters mapped from the BPMN definition, performs business computations or service invocations, and returns results back into the process instance variables.
+
+You implement a custom handler by extending the `org.kie.kogito.process.workitems.impl.DefaultKogitoWorkItemHandler` base class and registering it with `DefaultWorkItemHandlerConfig`. In Quarkus applications, annotate the configuration class with `@ApplicationScoped`. In Spring Boot applications, annotate the configuration class with `@Component`.
+
+Reference implementation examples are available in the `process-error-handling`, `process-rest-workitem-quarkus`, and `process-rest-workitem-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
+
+For more information about creating and configuring custom work item handlers, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#custom-wih[Extending the Workflow Engine -> Creating a custom WorkItemHandler].
+
+For more information about pre-built work item handlers, see xref:../08-developing-stateful-workflows/work-item-handler-library/index.adoc[WorkItemHandler Library].
+
+For more information about migrating work item handlers from earlier versions, see xref:../04-upgrading/upgrading-80x-current/05-00-upgrading-projects/05-05-upgrading-custom-work-item-handlers.adoc[Upgrading custom WorkItemHandlers].
+
+=== Contract reference
+
+Extend `DefaultKogitoWorkItemHandler` and override the callback methods wired to the work item lifecycle. The Workflow Engine invokes these methods when the corresponding lifecycle transition fires.
+
+.Work Item Handler contract methods
+[cols="30%,25%,25%,20%",options="header"]
+|===
+|Method |When invoked |Parameters |Return value
+
+|`activateWorkItemHandler(manager, handler, workItem, transition)`
+|The engine invokes this method when the process token reaches the Custom Task node and dispatches the activate transition.
+|The `manager` parameter provides the work-item manager. The `handler` parameter provides this handler instance. The `workItem` parameter carries all BPMN Data Input values accessible through `workItem.getParameter`. The `transition` parameter carries the incoming transition token.
+|Return `Optional.of` containing `handler.completeTransition` to complete the task synchronously. Return `Optional.empty` to park the work item and complete it later asynchronously.
+
+|`abortWorkItemHandler(manager, handler, workItem, transition)`
+|The engine invokes this method when the enclosing process instance is aborted, when a timer or compensation forces cancellation of the node, or when an administrator triggers an abort request through the REST API.
+|The method receives the same parameters as `activateWorkItemHandler`.
+|Return `Optional.empty` because abort handlers perform cleanup only and do not chain subsequent transitions.
+
+|`completeWorkItemHandler(manager, handler, workItem, transition)`
+|The engine invokes this method when the complete transition fires upon work item completion or when a complete request is sent to the REST endpoint.
+|The method receives the same parameters as `activateWorkItemHandler`, and `transition.data` holds the output parameter map.
+|Return `Optional.empty` in most standard implementations.
+|===
+
+==== Reading inputs and writing outputs
+
+Inside your handler implementation, extract input values mapped from BPMN Data Inputs and populate output maps passed to subsequent process nodes:
+
+[source,java]
+----
+// Read a BPMN Data Input
+String accountId = (String) workItem.getParameter("AccountId");
+
+// Write outputs back to the process -- pass them in the results map
+Map<String, Object> results = new HashMap<>();
+results.put("TransactionId", "txn-123");
+return Optional.of(handler.completeTransition(workItem.getPhaseStatus(), results));
+----
+
+=== Handler implementation
+
+The following example demonstrates a custom `PaymentWorkItemHandler`:
+
+[source,java]
+----
+package com.ibm.bamoe.wih;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.kie.api.runtime.process.ProcessWorkItemHandlerException;
+import org.kie.kogito.internal.process.workitem.KogitoWorkItem;
+import org.kie.kogito.internal.process.workitem.KogitoWorkItemHandler;
+import org.kie.kogito.internal.process.workitem.KogitoWorkItemManager;
+import org.kie.kogito.internal.process.workitem.WorkItemTransition;
+import org.kie.kogito.process.workitems.impl.DefaultKogitoWorkItemHandler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class PaymentWorkItemHandler extends DefaultKogitoWorkItemHandler {
+
+    private static final Logger LOG = LoggerFactory.getLogger(PaymentWorkItemHandler.class);
+
+    @Override
+    public Optional<WorkItemTransition> activateWorkItemHandler(
+            KogitoWorkItemManager manager,
+            KogitoWorkItemHandler handler,
+            KogitoWorkItem workItem,
+            WorkItemTransition transition) {
+
+        LOG.info("Executing custom task: {}", workItem.getName());
+
+        // Extract input parameters mapped from BPMN Data Inputs
+        String accountId = (String) workItem.getParameter("AccountId");
+        Double amount = (Double) workItem.getParameter("Amount");
+
+        // Execute domain logic or external service invocation
+        String transactionId = UUID.randomUUID().toString();
+        LOG.info("Processing payment of ${} for account {}", amount, accountId);
+
+        // Populate output parameters mapped back to BPMN Data Outputs
+        Map<String, Object> results = new HashMap<>();
+        results.put("TransactionId", transactionId);
+        results.put("PaymentStatus", "SUCCESS");
+
+        return Optional.of(handler.completeTransition(workItem.getPhaseStatus(), results));
+    }
+
+    @Override
+    public Optional<WorkItemTransition> abortWorkItemHandler(
+            KogitoWorkItemManager manager,
+            KogitoWorkItemHandler handler,
+            KogitoWorkItem workItem,
+            WorkItemTransition transition) {
+        LOG.info("Aborting work item: {}", workItem.getName());
+        return Optional.empty();
+    }
+}
+----
+
+=== Framework registration
+
+To register the custom Work Item Handler with the engine, extend `DefaultWorkItemHandlerConfig` and register the task name matching your BPMN Custom Task node name.
+
+==== Quarkus
+
+[source,java]
+----
+package com.ibm.bamoe.wih;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import org.kie.kogito.process.impl.DefaultWorkItemHandlerConfig;
+
+@ApplicationScoped
+public class CustomWorkItemHandlerConfig extends DefaultWorkItemHandlerConfig {
+    {
+        register("PaymentTask", new PaymentWorkItemHandler());
+    }
+}
+----
+
+==== Spring Boot
+
+[source,java]
+----
+package com.ibm.bamoe.wih;
+
+import org.kie.kogito.process.impl.DefaultWorkItemHandlerConfig;
+import org.springframework.stereotype.Component;
+
+@Component
+public class CustomWorkItemHandlerConfig extends DefaultWorkItemHandlerConfig {
+    public CustomWorkItemHandlerConfig() {
+        register("PaymentTask", new PaymentWorkItemHandler());
+    }
+}
+----
+
+---
+
+[#process-event-listener]
+== Process Event Listener
+
+A Process Event Listener intercepts real-time workflow lifecycle events across the engine runtime. It allows applications to produce audit records, gather operational telemetry and performance metrics, extract business insights, or inject distributed tracing spans using OpenTelemetry.
+
+The Workflow Engine automatically invokes listener callbacks immediately before and after every major lifecycle transition, including process instance start and completion, node entry and exit, variable mutations, SLA threshold violations, and process instance migrations.
+
+You implement a listener by extending the `org.kie.api.event.process.DefaultProcessEventListener` class or implementing `org.kie.api.event.process.ProcessEventListener`. In Quarkus applications, annotate the class with `@ApplicationScoped`. In Spring Boot applications, annotate the class with `@Component`.
+
+Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
+
+For more information about event handling in workflows, see xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events].
+
+=== Contract reference
+
+Extend `DefaultProcessEventListener` and override only the callback methods your application requires. All callback methods receive a typed event object that exposes the runtime execution context.
+
+.Process Event Listener contract methods
+[cols="35%,35%,30%",options="header"]
+|===
+|Method |When invoked |Key event fields
+
+|`beforeProcessStarted(ProcessStartedEvent)`
+|The engine invokes this method right before starting a process instance.
+|The `event.getProcessInstance` method provides access to the instance identifier, process definition identifier, state, and process variables.
+
+|`afterProcessStarted(ProcessStartedEvent)`
+|The engine invokes this method right after starting the process instance and initializing process variables.
+|The method provides the same event fields as `beforeProcessStarted`.
+
+|`beforeProcessCompleted(ProcessCompletedEvent)`
+|The engine invokes this method right before the process instance reaches a terminal state, such as completed or aborted.
+|The `event.getProcessInstance.getState` method returns the final status code of the instance.
+
+|`afterProcessCompleted(ProcessCompletedEvent)`
+|The engine invokes this method right after marking the instance terminal and committing all persisted state changes.
+|The method provides the same event fields as `beforeProcessCompleted`.
+
+|`beforeNodeTriggered(ProcessNodeTriggeredEvent)`
+|The engine invokes this method right before entering a BPMN node when an incoming connection fires.
+|The `event.getNodeInstance` method provides the node identifier, node name, and node type.
+
+|`afterNodeTriggered(ProcessNodeTriggeredEvent)`
+|The engine invokes this method right after entering the node.
+|The method provides the same event fields as `beforeNodeTriggered`.
+
+|`beforeNodeLeft(ProcessNodeLeftEvent)`
+|The engine invokes this method right before leaving a node when an outgoing connection fires.
+|The `event.getNodeInstance` method provides the node instance metadata.
+
+|`afterNodeLeft(ProcessNodeLeftEvent)`
+|The engine invokes this method right after exiting the node.
+|The method provides the same event fields as `beforeNodeLeft`.
+
+|`beforeVariableChanged(ProcessVariableChangedEvent)`
+|The engine invokes this method right before modifying the value of a process variable.
+|The `event.getVariableId`, `event.getOldValue`, and `event.getNewValue` methods provide details about the variable update.
+
+|`afterVariableChanged(ProcessVariableChangedEvent)`
+|The engine invokes this method right after applying the variable update.
+|The method provides the same event fields as `beforeVariableChanged`.
+
+|`beforeSLAViolated(SLAViolatedEvent)` / `afterSLAViolated(SLAViolatedEvent)`
+|The engine invokes these methods when an SLA deadline is breached on a process instance or node.
+|The `event.getProcessInstance` and `event.getNodeInstance` methods provide the affected instance and node metadata.
+
+|`onError(ErrorEvent)`
+|The engine invokes this method when a process-level execution error occurs.
+|The `event.getError` method provides the error details.
+
+|`onMigration(ProcessMigrationEvent)`
+|The engine invokes this method after migrating a process instance to a new process definition version.
+|The `event.getMigrationReport` method provides the migration results.
+|===
+
+=== Framework implementations
+
+==== Quarkus
+
+[source,java]
+----
+package com.ibm.bamoe;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import org.kie.api.event.process.DefaultProcessEventListener;
+import org.kie.api.event.process.ProcessCompletedEvent;
+import org.kie.api.event.process.ProcessNodeLeftEvent;
+import org.kie.api.event.process.ProcessNodeTriggeredEvent;
+import org.kie.api.event.process.ProcessStartedEvent;
+import org.kie.api.event.process.ProcessVariableChangedEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+@ApplicationScoped
+public class TestProcessEventListener extends DefaultProcessEventListener {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(TestProcessEventListener.class);
+
+    @Override
+    public void beforeProcessStarted(ProcessStartedEvent event) {
+        LOGGER.info("[Quarkus] Starting Process: id={}, processId={}",
+                event.getProcessInstance().getId(),
+                event.getProcessInstance().getProcessId());
+    }
+
+    @Override
+    public void afterProcessCompleted(ProcessCompletedEvent event) {
+        LOGGER.info("[Quarkus] Completed Process: id={}, state={}",
+                event.getProcessInstance().getId(),
+                event.getProcessInstance().getState());
+    }
+
+    @Override
+    public void afterNodeTriggered(ProcessNodeTriggeredEvent event) {
+        LOGGER.info("[Quarkus] Node Entered: name={}, nodeId={}",
+                event.getNodeInstance().getNodeName(),
+                event.getNodeInstance().getNodeId());
+    }
+
+    @Override
+    public void afterNodeLeft(ProcessNodeLeftEvent event) {
+        LOGGER.info("[Quarkus] Node Left: name={}", event.getNodeInstance().getNodeName());
+    }
+
+    @Override
+    public void afterVariableChanged(ProcessVariableChangedEvent event) {
+        LOGGER.info("[Quarkus] Variable Changed: name={}, old={}, new={}",
+                event.getVariableId(),
+                event.getOldValue(),
+                event.getNewValue());
+    }
+}
+----
+
+==== Spring Boot
+
+[source,java]
+----
+package com.ibm.bamoe;
+
+import org.kie.api.event.process.DefaultProcessEventListener;
+import org.kie.api.event.process.ProcessCompletedEvent;
+import org.kie.api.event.process.ProcessNodeLeftEvent;
+import org.kie.api.event.process.ProcessNodeTriggeredEvent;
+import org.kie.api.event.process.ProcessStartedEvent;
+import org.kie.api.event.process.ProcessVariableChangedEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+public class TestProcessEventListener extends DefaultProcessEventListener {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(TestProcessEventListener.class);
+
+    @Override
+    public void beforeProcessStarted(ProcessStartedEvent event) {
+        LOGGER.info("[SpringBoot] Starting Process: id={}, processId={}",
+                event.getProcessInstance().getId(),
+                event.getProcessInstance().getProcessId());
+    }
+
+    @Override
+    public void afterProcessCompleted(ProcessCompletedEvent event) {
+        LOGGER.info("[SpringBoot] Completed Process: id={}, state={}",
+                event.getProcessInstance().getId(),
+                event.getProcessInstance().getState());
+    }
+
+    @Override
+    public void afterNodeTriggered(ProcessNodeTriggeredEvent event) {
+        LOGGER.info("[SpringBoot] Node Entered: name={}, nodeId={}",
+                event.getNodeInstance().getNodeName(),
+                event.getNodeInstance().getNodeId());
+    }
+
+    @Override
+    public void afterNodeLeft(ProcessNodeLeftEvent event) {
+        LOGGER.info("[SpringBoot] Node Left: name={}", event.getNodeInstance().getNodeName());
+    }
+
+    @Override
+    public void afterVariableChanged(ProcessVariableChangedEvent event) {
+        LOGGER.info("[SpringBoot] Variable Changed: name={}, old={}, new={}",
+                event.getVariableId(),
+                event.getOldValue(),
+                event.getNewValue());
+    }
+}
+----
+
+---
+
+[#user-task-event-listener]
+== User Task Event Listener
+
+A User Task Event Listener provides a dedicated observation mechanism tailored to human task interactions. It captures changes in user task lifecycle status, such as transitioning from Created to Ready, Reserved, or Completed. It also tracks updates to potential owners and actual owners, reassignment events, deadline escalations, attachment modifications, comments, and form data input and output mutations. Multiple listeners can be registered simultaneously to handle specialized auditing, alerting, and notification logic.
+
+You implement a listener by implementing the `org.kie.kogito.usertask.UserTaskEventListener` interface. In Quarkus applications, annotate the class with `@ApplicationScoped`. In Spring Boot applications, annotate the class with `@Component`.
+
+Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
+
+For more information about human task interactions and the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[User Tasks API].
+
+For more information about modeling user tasks in BPMN, see xref:../08-developing-stateful-workflows/authoring-workflows.adoc#user-tasks[Authoring Workflows with BPMN -> User Tasks].
+
+=== Contract reference
+
+Implement the `org.kie.kogito.usertask.UserTaskEventListener` interface. All methods define default implementations, allowing you to override only the callbacks that your application requires.
+
+.User Task Event Listener contract methods
+[cols="35%,35%,30%",options="header"]
+|===
+|Method |When invoked |Key event fields
+
+|`onUserTaskState(UserTaskStateEvent)`
+|The engine invokes this method when the lifecycle status of a user task changes.
+|The `event.getUserTaskInstance` method provides the complete task context, while `event.getOldStatus` and `event.getNewStatus` provide status transition details.
+
+|`onUserTaskAssignment(UserTaskAssignmentEvent)`
+|The engine invokes this method when potential owners, excluded owners, administrator groups, or actual owners are updated on the task.
+|The `event.getAssignmentType` method indicates the assignment category, while `event.getOldUsersId` and `event.getNewUsersId` return the affected user identifiers.
+
+|`onUserTaskInputVariable(UserTaskVariableEvent)`
+|The engine invokes this method when an input variable is assigned or modified on a user task.
+|The `event.getVariableName`, `event.getOldValue`, `event.getNewValue`, and `event.getUserTaskInstance` methods provide the variable update details.
+
+|`onUserTaskOutputVariable(UserTaskVariableEvent)`
+|The engine invokes this method when an output variable is set or modified on a user task.
+|The method provides the same event fields as `onUserTaskInputVariable`.
+
+|`onUserTaskDeadline(UserTaskDeadlineEvent)`
+|The engine invokes this method when a task deadline or escalation timer fires.
+|The `event.getNotification` method provides deadline metadata.
+
+|`onUserTaskAttachmentAdded(UserTaskAttachmentEvent)` / `Deleted` / `Change`
+|The engine invokes these methods when an attachment is added, removed, or updated on the task.
+|The `event.getAttachment` method provides attachment metadata.
+
+|`onUserTaskCommentAdded(UserTaskCommentEvent)` / `Deleted` / `Change`
+|The engine invokes these methods when a comment is added, removed, or updated on the task.
+|The `event.getComment` method provides comment metadata.
+|===
+
+=== Framework implementations
+
+==== Quarkus
+
+[source,java]
+----
+package com.ibm.bamoe;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import org.kie.kogito.usertask.UserTaskEventListener;
+import org.kie.kogito.usertask.events.UserTaskAssignmentEvent;
+import org.kie.kogito.usertask.events.UserTaskStateEvent;
+import org.kie.kogito.usertask.events.UserTaskVariableEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+@ApplicationScoped
+public class TestUserTaskEventListener implements UserTaskEventListener {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(TestUserTaskEventListener.class);
+
+    @Override
+    public void onUserTaskState(UserTaskStateEvent event) {
+        LOGGER.info("[Quarkus] Task State: taskName={}, old={}, new={}",
+                event.getUserTaskInstance().getTaskName(),
+                event.getOldStatus(),
+                event.getNewStatus());
+    }
+
+    @Override
+    public void onUserTaskAssignment(UserTaskAssignmentEvent event) {
+        LOGGER.info("[Quarkus] Task Assignment: taskName={}, oldUsers={}, newUsers={}",
+                event.getUserTaskInstance().getTaskName(),
+                event.getOldUsersId() != null ? String.join(",", event.getOldUsersId()) : "none",
+                event.getNewUsersId() != null ? String.join(",", event.getNewUsersId()) : "none");
+    }
+
+    @Override
+    public void onUserTaskInputVariable(UserTaskVariableEvent event) {
+        LOGGER.info("[Quarkus] Task Input: var={}, old={}, new={}",
+                event.getVariableName(), event.getOldValue(), event.getNewValue());
+    }
+
+    @Override
+    public void onUserTaskOutputVariable(UserTaskVariableEvent event) {
+        LOGGER.info("[Quarkus] Task Output: var={}, old={}, new={}",
+                event.getVariableName(), event.getOldValue(), event.getNewValue());
+    }
+}
+----
+
+==== Spring Boot
+
+[source,java]
+----
+package com.ibm.bamoe;
+
+import org.kie.kogito.usertask.UserTaskEventListener;
+import org.kie.kogito.usertask.events.UserTaskAssignmentEvent;
+import org.kie.kogito.usertask.events.UserTaskStateEvent;
+import org.kie.kogito.usertask.events.UserTaskVariableEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+@Component
+public class TestUserTaskEventListener implements UserTaskEventListener {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(TestUserTaskEventListener.class);
+
+    @Override
+    public void onUserTaskState(UserTaskStateEvent event) {
+        LOGGER.info("[SpringBoot] Task State: taskName={}, old={}, new={}",
+                event.getUserTaskInstance().getTaskName(),
+                event.getOldStatus(),
+                event.getNewStatus());
+    }
+
+    @Override
+    public void onUserTaskAssignment(UserTaskAssignmentEvent event) {
+        LOGGER.info("[SpringBoot] Task Assignment: taskName={}, oldUsers={}, newUsers={}",
+                event.getUserTaskInstance().getTaskName(),
+                event.getOldUsersId() != null ? String.join(",", event.getOldUsersId()) : "none",
+                event.getNewUsersId() != null ? String.join(",", event.getNewUsersId()) : "none");
+    }
+
+    @Override
+    public void onUserTaskInputVariable(UserTaskVariableEvent event) {
+        LOGGER.info("[SpringBoot] Task Input: var={}, old={}, new={}",
+                event.getVariableName(), event.getOldValue(), event.getNewValue());
+    }
+
+    @Override
+    public void onUserTaskOutputVariable(UserTaskVariableEvent event) {
+        LOGGER.info("[SpringBoot] Task Output: var={}, old={}, new={}",
+                event.getVariableName(), event.getOldValue(), event.getNewValue());
+    }
+}
+----
+
+---
+
+[#user-task-assignment-strategy]
+== User Task Assignment Strategy
+
+A User Task Assignment Strategy programmatically evaluates potential owners and automatically assigns an actual owner to a user task at runtime. When a user task transitions to the Ready status upon activation, the Workflow Engine invokes the registered strategy to compute the assignment based on task metadata, candidate roles, current identity context, or workload distribution algorithms. If the strategy resolves an owner, the task automatically transitions to the Reserved status without requiring manual user claiming. If no assignment is resolved, the task remains available in the candidate pool for eligible users.
+
+You implement a custom assignment strategy by extending `org.kie.kogito.usertask.impl.BasicUserTaskAssignmentStrategy` or implementing `org.kie.kogito.usertask.UserTaskAssignmentStrategy`. In Quarkus applications, annotate the class with `@ApplicationScoped`. In Spring Boot applications, annotate the class with `@Component`.
+
+A reference implementation example is available in the `process-user-tasks-subsystem` sample application. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
+
+For more information about configuring user task assignment strategies, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#user-task-assignment[Extending the Workflow Engine -> Configuring User Task assignment strategies].
+
+For more information about the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[User Tasks API].
+
+=== Contract reference
+
+Extend `BasicUserTaskAssignmentStrategy` and override the `computeAssignment` method. The engine invokes this strategy once per task activation immediately after the task transitions from Initialized to Ready. When a user identifier is returned, the default lifecycle chains an automatic claim transition moving the task directly to Reserved.
+
+.User Task Assignment Strategy contract methods
+[cols="30%,20%,25%,25%",options="header"]
+|===
+|Method |When invoked |Parameters |Return value
+
+|`computeAssignment(userTaskInstance, identityProvider)`
+|The engine invokes this method at task activation after potential owners are resolved from the BPMN definition.
+|The `userTaskInstance` parameter provides the task name, description, candidate users and groups, and input data. The `identityProvider` parameter provides the current request or thread identity context.
+|Return `Optional.of` containing the resolved username to assign the task as actual owner. Return `Optional.empty` to leave the task unassigned in the candidate pool for manual claiming.
+|===
+
+=== Framework implementations
+
+==== Quarkus
+
+[source,java]
+----
+package com.ibm.bamoe.candidate;
+
+import java.util.Optional;
+import jakarta.enterprise.context.ApplicationScoped;
+import org.kie.kogito.auth.IdentityProvider;
+import org.kie.kogito.usertask.UserTaskInstance;
+import org.kie.kogito.usertask.impl.BasicUserTaskAssignmentStrategy;
+
+@ApplicationScoped
+public class CustomUserTaskAssignmentStrategyConfig extends BasicUserTaskAssignmentStrategy {
+
+    @Override
+    public Optional<String> computeAssignment(UserTaskInstance userTaskInstance, IdentityProvider identityProvider) {
+        String taskName = userTaskInstance.getTaskName();
+
+        if ("hr_interview".equals(taskName)) {
+            return Optional.of("recruiter");
+        } else if ("it_interview".equals(taskName)) {
+            return Optional.of("developer");
+        }
+        
+        return Optional.empty();
+    }
+}
+----
+
+==== Spring Boot
+
+[source,java]
+----
+package com.ibm.bamoe.candidate;
+
+import java.util.Optional;
+import org.kie.kogito.auth.IdentityProvider;
+import org.kie.kogito.usertask.UserTaskInstance;
+import org.kie.kogito.usertask.impl.BasicUserTaskAssignmentStrategy;
+import org.springframework.stereotype.Component;
+
+@Component
+public class CustomUserTaskAssignmentStrategyConfig extends BasicUserTaskAssignmentStrategy {
+
+    @Override
+    public Optional<String> computeAssignment(UserTaskInstance userTaskInstance, IdentityProvider identityProvider) {
+        String taskName = userTaskInstance.getTaskName();
+
+        if ("hr_interview".equals(taskName)) {
+            return Optional.of("recruiter");
+        } else if ("it_interview".equals(taskName)) {
+            return Optional.of("developer");
+        }
+        
+        return Optional.empty();
+    }
+}
+----
+
+---
+
+[#user-task-lifecycle]
+== User Task Lifecycle
+
+The User Task Lifecycle extension point allows developers to replace the default human task state machine with a fully customized lifecycle implementation. This capability is useful in scenarios where human workflows require custom stages, specialized approval transitions, role-dependent permission gates, or custom termination behaviors. By implementing the lifecycle contract, you define the complete list of valid states, allowed transitions, transition tokens, and transition execution handlers.
+
+You implement a custom lifecycle by implementing the `org.kie.kogito.usertask.lifecycle.UserTaskLifeCycle` interface. In Quarkus applications, annotate the class with `@Singleton`. In Spring Boot applications, annotate the class with `@Component`.
+
+Reference implementation examples are available in the `process-usertasks-custom-lifecycle-quarkus` and `process-usertasks-custom-lifecycle-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
+
+For more information about the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[User Tasks API].
+
+=== Contract reference
+
+Implement `org.kie.kogito.usertask.lifecycle.UserTaskLifeCycle`. The engine replaces the built-in state machine with your implementation. You declare valid states and transitions, and wire each transition to an executor method.
+
+.User Task Lifecycle contract methods
+[cols="30%,25%,20%,25%",options="header"]
+|===
+|Method |When invoked |Parameters |Return value
+
+|`startTransition()`
+|The engine calls this method once during initialization to determine which transition identifier fires on initial task creation.
+|This method does not take any parameters.
+|Return a string containing the identifier of the activation transition, such as `"activate"`.
+
+|`reassignTransition()`
+|The engine calls this method when a timer-driven reassignment fires.
+|This method does not take any parameters.
+|Return a string containing the identifier of the reassignment transition, such as `"reassign"`.
+
+|`abortTransition()`
+|The engine calls this method when the enclosing process is aborted and the task must be cancelled.
+|This method does not take any parameters.
+|Return a string containing the identifier of the abort transition, such as `"abort"`.
+
+|`newTransitionToken(transitionId, userTaskInstance, data)`
+|The engine calls this method to construct a transition token before any state change occurs.
+|The `transitionId` parameter provides the requested transition identifier. The `userTaskInstance` parameter provides the current task state. The `data` parameter provides payload data, such as task outputs, user claims, or reassignment parameters.
+|Return a `UserTaskTransitionToken` containing the source state, target state, and data map. Throw a `UserTaskTransitionException` if the transition is invalid from the current state.
+
+|`newReassignmentTransitionToken(userTaskInstance, data)`
+|The engine calls this shortcut method when reassigning a task.
+|The method receives the `userTaskInstance` and the reassignment data map.
+|Return an `Optional` containing the `UserTaskTransitionToken`.
+
+|`newCompleteTransitionToken(userTaskInstance, data)`
+|The engine calls this shortcut method when a user completes the task through the API.
+|The method receives the `userTaskInstance` and the output data map.
+|Return the `UserTaskTransitionToken` for the completion transition.
+
+|`newAbortTransitionToken(userTaskInstance, data)`
+|The engine calls this shortcut method when the engine aborts the task.
+|The method receives the `userTaskInstance` and the data map.
+|Return the `UserTaskTransitionToken` for the abort transition.
+
+|`transition(userTaskInstance, transitionToken, identity)`
+|This is the core execution hook that transitions the task from one state to another.
+|The `userTaskInstance` parameter provides the mutable task instance. The `transitionToken` parameter provides the token built by `newTransitionToken`. The `identity` parameter provides the acting user identity context.
+|Return an `Optional` containing a chained token to trigger an immediate subsequent transition, such as an automatic claim after activation, or return `Optional.empty` when finished.
+
+|`allowedTransitions(userTaskInstance, identity)`
+|The engine and REST API call this method to determine which transitions are currently available to the caller.
+|The `userTaskInstance` parameter provides the current task, and the `identity` parameter provides the requesting user identity context.
+|Return a `List` of `UserTaskTransition` instances filtered to transitions valid from the current task status.
+|===
+
+=== Framework implementations
+
+==== Quarkus
+
+[source,java]
+----
+package com.ibm.bamoe.usertasks;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import jakarta.inject.Singleton;
+import org.kie.kogito.auth.IdentityProvider;
+import org.kie.kogito.usertask.UserTaskAssignmentStrategy;
+import org.kie.kogito.usertask.UserTaskInstance;
+import org.kie.kogito.usertask.lifecycle.UserTaskLifeCycle;
+import org.kie.kogito.usertask.lifecycle.UserTaskState;
+import org.kie.kogito.usertask.lifecycle.UserTaskState.TerminationType;
+import org.kie.kogito.usertask.lifecycle.UserTaskTransition;
+import org.kie.kogito.usertask.lifecycle.UserTaskTransitionToken;
+import org.kie.kogito.usertask.impl.lifecycle.DefaultUserTransition;
+import org.kie.kogito.usertask.impl.lifecycle.DefaultUserTaskTransitionToken;
+import org.kie.kogito.usertask.lifecycle.UserTaskTransitionException;
+
+@Singleton
+public class CustomUserTaskLifeCycle implements UserTaskLifeCycle {
+
+    public static final UserTaskState INACTIVE = UserTaskState.initalized();
+    public static final UserTaskState ACTIVE = UserTaskState.of("Ready");
+    public static final UserTaskState RESERVED = UserTaskState.of("Reserved");
+    public static final UserTaskState COMPLETED = UserTaskState.of("Completed", TerminationType.COMPLETED);
+    public static final UserTaskState ABORTED = UserTaskState.of("Aborted", TerminationType.ABORT);
+
+    private final List<UserTaskTransition> transitions = List.of(
+            new DefaultUserTransition("activate", INACTIVE, ACTIVE, this::activate),
+            new DefaultUserTransition("claim", ACTIVE, RESERVED, this::claim),
+            new DefaultUserTransition("complete", RESERVED, COMPLETED, this::complete),
+            new DefaultUserTransition("reassign", RESERVED, RESERVED, this::reassign),
+            new DefaultUserTransition("abort", RESERVED, ABORTED, this::abort)
+    );
+
+    @Override
+    public String startTransition() {
+        return "activate";
+    }
+
+    @Override
+    public String reassignTransition() {
+        return "reassign";
+    }
+
+    @Override
+    public String abortTransition() {
+        return "abort";
+    }
+
+    @Override
+    public UserTaskTransitionToken newTransitionToken(String transitionId, UserTaskInstance userTaskInstance, Map<String, Object> data) {
+        UserTaskTransition transition = transitions.stream()
+                .filter(t -> t.source().equals(userTaskInstance.getStatus()) && t.id().equals(transitionId))
+                .findAny()
+                .orElseThrow(() -> new UserTaskTransitionException("Invalid transition " + transitionId + " from " + userTaskInstance.getStatus()));
+        return new DefaultUserTaskTransitionToken(transition.id(), transition.source(), transition.target(), data);
+    }
+
+    @Override
+    public Optional<UserTaskTransitionToken> newReassignmentTransitionToken(UserTaskInstance userTaskInstance, Map<String, Object> data) {
+        return Optional.of(newTransitionToken("reassign", userTaskInstance, data));
+    }
+
+    @Override
+    public UserTaskTransitionToken newCompleteTransitionToken(UserTaskInstance userTaskInstance, Map<String, Object> data) {
+        return newTransitionToken("complete", userTaskInstance, data);
+    }
+
+    @Override
+    public UserTaskTransitionToken newAbortTransitionToken(UserTaskInstance userTaskInstance, Map<String, Object> data) {
+        return newTransitionToken("abort", userTaskInstance, data);
+    }
+
+    @Override
+    public Optional<UserTaskTransitionToken> transition(
+            UserTaskInstance userTaskInstance,
+            UserTaskTransitionToken transitionToken,
+            IdentityProvider identity) {
+        UserTaskTransition transition = transitions.stream()
+                .filter(t -> t.source().equals(userTaskInstance.getStatus()) && t.id().equals(transitionToken.transitionId()))
+                .findFirst()
+                .orElseThrow(() -> new UserTaskTransitionException("Invalid transition from " + userTaskInstance.getStatus()));
+        return transition.executor().execute(userTaskInstance, transitionToken, identity);
+    }
+
+    public Optional<UserTaskTransitionToken> activate(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        UserTaskAssignmentStrategy assignmentStrategy = ut.getUserTask().getAssignmentStrategy();
+        Optional<String> user = assignmentStrategy.computeAssignment(ut, id);
+
+        if (user.isPresent()) {
+            return Optional.of(newTransitionToken("claim", ut, Map.of("user", user.get())));
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserTaskTransitionToken> claim(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        if (token.data() != null && token.data().containsKey("user")) {
+            ut.setActualOwner((String) token.data().get("user"));
+        } else {
+            ut.setActualOwner(id.getName());
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserTaskTransitionToken> complete(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        if (token.data() != null) {
+            token.data().forEach(ut::setOutput);
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserTaskTransitionToken> reassign(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        if (token.data() != null && token.data().containsKey("reassigned-user")) {
+            String newUser = (String) token.data().get("reassigned-user");
+            ut.setActualOwner(newUser);
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserTaskTransitionToken> abort(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        return Optional.empty();
+    }
+
+    @Override
+    public List<UserTaskTransition> allowedTransitions(UserTaskInstance ut, IdentityProvider identity) {
+        return transitions.stream().filter(t -> t.source().equals(ut.getStatus())).toList();
+    }
+}
+----
+
+==== Spring Boot
+
+[source,java]
+----
+package com.ibm.bamoe.usertasks;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.kie.kogito.auth.IdentityProvider;
+import org.kie.kogito.usertask.UserTaskAssignmentStrategy;
+import org.kie.kogito.usertask.UserTaskInstance;
+import org.kie.kogito.usertask.lifecycle.UserTaskLifeCycle;
+import org.kie.kogito.usertask.lifecycle.UserTaskState;
+import org.kie.kogito.usertask.lifecycle.UserTaskState.TerminationType;
+import org.kie.kogito.usertask.lifecycle.UserTaskTransition;
+import org.kie.kogito.usertask.lifecycle.UserTaskTransitionToken;
+import org.kie.kogito.usertask.impl.lifecycle.DefaultUserTransition;
+import org.kie.kogito.usertask.impl.lifecycle.DefaultUserTaskTransitionToken;
+import org.kie.kogito.usertask.lifecycle.UserTaskTransitionException;
+import org.springframework.stereotype.Component;
+
+@Component
+public class CustomUserTaskLifeCycle implements UserTaskLifeCycle {
+
+    public static final UserTaskState INACTIVE = UserTaskState.initalized();
+    public static final UserTaskState ACTIVE = UserTaskState.of("Ready");
+    public static final UserTaskState RESERVED = UserTaskState.of("Reserved");
+    public static final UserTaskState COMPLETED = UserTaskState.of("Completed", TerminationType.COMPLETED);
+    public static final UserTaskState ABORTED = UserTaskState.of("Aborted", TerminationType.ABORT);
+
+    private final List<UserTaskTransition> transitions = List.of(
+            new DefaultUserTransition("activate", INACTIVE, ACTIVE, this::activate),
+            new DefaultUserTransition("claim", ACTIVE, RESERVED, this::claim),
+            new DefaultUserTransition("complete", RESERVED, COMPLETED, this::complete),
+            new DefaultUserTransition("reassign", RESERVED, RESERVED, this::reassign),
+            new DefaultUserTransition("abort", RESERVED, ABORTED, this::abort)
+    );
+
+    @Override
+    public String startTransition() {
+        return "activate";
+    }
+
+    @Override
+    public String reassignTransition() {
+        return "reassign";
+    }
+
+    @Override
+    public String abortTransition() {
+        return "abort";
+    }
+
+    @Override
+    public UserTaskTransitionToken newTransitionToken(String transitionId, UserTaskInstance userTaskInstance, Map<String, Object> data) {
+        UserTaskTransition transition = transitions.stream()
+                .filter(t -> t.source().equals(userTaskInstance.getStatus()) && t.id().equals(transitionId))
+                .findAny()
+                .orElseThrow(() -> new UserTaskTransitionException("Invalid transition " + transitionId + " from " + userTaskInstance.getStatus()));
+        return new DefaultUserTaskTransitionToken(transition.id(), transition.source(), transition.target(), data);
+    }
+
+    @Override
+    public Optional<UserTaskTransitionToken> newReassignmentTransitionToken(UserTaskInstance userTaskInstance, Map<String, Object> data) {
+        return Optional.of(newTransitionToken("reassign", userTaskInstance, data));
+    }
+
+    @Override
+    public UserTaskTransitionToken newCompleteTransitionToken(UserTaskInstance userTaskInstance, Map<String, Object> data) {
+        return newTransitionToken("complete", userTaskInstance, data);
+    }
+
+    @Override
+    public UserTaskTransitionToken newAbortTransitionToken(UserTaskInstance userTaskInstance, Map<String, Object> data) {
+        return newTransitionToken("abort", userTaskInstance, data);
+    }
+
+    @Override
+    public Optional<UserTaskTransitionToken> transition(
+            UserTaskInstance userTaskInstance,
+            UserTaskTransitionToken transitionToken,
+            IdentityProvider identity) {
+        UserTaskTransition transition = transitions.stream()
+                .filter(t -> t.source().equals(userTaskInstance.getStatus()) && t.id().equals(transitionToken.transitionId()))
+                .findFirst()
+                .orElseThrow(() -> new UserTaskTransitionException("Invalid transition from " + userTaskInstance.getStatus()));
+        return transition.executor().execute(userTaskInstance, transitionToken, identity);
+    }
+
+    public Optional<UserTaskTransitionToken> activate(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        UserTaskAssignmentStrategy assignmentStrategy = ut.getUserTask().getAssignmentStrategy();
+        Optional<String> user = assignmentStrategy.computeAssignment(ut, id);
+
+        if (user.isPresent()) {
+            return Optional.of(newTransitionToken("claim", ut, Map.of("user", user.get())));
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserTaskTransitionToken> claim(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        if (token.data() != null && token.data().containsKey("user")) {
+            ut.setActualOwner((String) token.data().get("user"));
+        } else {
+            ut.setActualOwner(id.getName());
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserTaskTransitionToken> complete(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        if (token.data() != null) {
+            token.data().forEach(ut::setOutput);
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserTaskTransitionToken> reassign(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        if (token.data() != null && token.data().containsKey("reassigned-user")) {
+            String newUser = (String) token.data().get("reassigned-user");
+            ut.setActualOwner(newUser);
+        }
+        return Optional.empty();
+    }
+
+    public Optional<UserTaskTransitionToken> abort(UserTaskInstance ut, UserTaskTransitionToken token, IdentityProvider id) {
+        return Optional.empty();
+    }
+
+    @Override
+    public List<UserTaskTransition> allowedTransitions(UserTaskInstance ut, IdentityProvider identity) {
+        return transitions.stream().filter(t -> t.source().equals(ut.getStatus())).toList();
+    }
+}
+----
+
+---
+
+[#business-calendar]
+== Business Calendar
+
+The Business Calendar extension point provides business-aware time calculations for timers, deadlines, and Service Level Agreements. Unlike standard chronological timers that count continuously, a Business Calendar calculates elapsed durations and future target timestamps by excluding non-working hours, weekends, shift rotations, and organizational holidays. Custom implementations can incorporate external calendar databases, corporate holiday APIs, or regional timezone configurations.
+
+You implement a custom business calendar by implementing the `org.kie.kogito.calendar.BusinessCalendar` interface. Register your implementation by setting the `kogito.processes.businessCalendar` property to the fully qualified class name in `src/main/resources/application.properties`.
+
+A reference implementation example is available in the `process-business-calendar` sample application. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
+
+For more information about configuring business calendars, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#business-calendars[Extending the Workflow Engine -> Using Business Calendars].
+
+For more information about migrating business calendars from earlier versions, see xref:../04-upgrading/upgrading-80x-current/05-00-upgrading-projects/05-07-upgrading-business-calendar.adoc[Upgrading Business Calendar].
+
+=== Contract reference
+
+Implement `org.kie.kogito.calendar.BusinessCalendar`. The engine invokes these methods whenever a timer or deadline expression is evaluated against business time, such as `PT8H` representing eight business hours.
+
+.Business Calendar contract methods
+[cols="35%,25%,20%,20%",options="header"]
+|===
+|Method |When invoked |Parameters |Return value
+
+|`calculateBusinessTimeAsDuration(timeExpression)`
+|The engine invokes this method when it needs to determine the duration in milliseconds remaining until a business deadline, such as when scheduling a timer job.
+|The `timeExpression` parameter provides the raw time expression from the BPMN element, such as `"2h"`, `"3d"`, or `"R3/PT1H"`.
+|Return a `long` value representing the duration in milliseconds from the current timestamp until the target business date and time.
+
+|`calculateBusinessTimeAsDate(timeExpression)`
+|The engine invokes this method when it requires the absolute target date timestamp for a business deadline.
+|The method receives the same `timeExpression` format as `calculateBusinessTimeAsDuration`.
+|Return a `java.util.Date` representing the target timestamp within valid working hours.
+|===
+
+=== Calendar implementation
+
+The following example demonstrates a custom business calendar implementation:
+
+[source,java]
+----
+package org.kie.kogito.calendar.custom;
+
+import java.util.Calendar;
+import java.util.Date;
+import org.kie.kogito.calendar.BusinessCalendar;
+
+public class CustomCalendar implements BusinessCalendar {
+
+    @Override
+    public long calculateBusinessTimeAsDuration(String timeExpression) {
+        // Parse timeExpression and calculate duration in ms excluding non-working hours and holidays
+        long businessTimeInMilliSeconds = 1000L;
+        return businessTimeInMilliSeconds;
+    }
+
+    @Override
+    public Date calculateBusinessTimeAsDate(String timeExpression) {
+        // Calculate target timestamp taking shift schedules and holidays into account
+        Date targetDate = new Date();
+        return targetDate;
+    }
+}
+----
+
+=== Registration in application properties
+
+Register your custom calendar implementation in `src/main/resources/application.properties` by specifying the fully-qualified class name:
+
+[source,properties]
+----
+kogito.processes.businessCalendar=org.kie.kogito.calendar.custom.CustomCalendar
+----
+
+---
+
+[#event-publisher]
+== Custom Event Publisher
+
+A Custom Event Publisher exports workflow and user task execution events directly to enterprise search platforms, data stores, or message brokers, such as Elasticsearch, OpenSearch, Splunk, Apache Kafka, or relational audit tables, without requiring the standalone Data-Index service. At each Unit of Work transaction commit boundary, the engine collects all emitted domain events and passes them in batch or individually to registered publishers, enabling streaming analytics, operational monitoring, and centralized audit logging.
+
+You implement a custom publisher by implementing the `org.kie.kogito.event.EventPublisher` interface. In Quarkus applications, annotate the class with `@ApplicationScoped`. In Spring Boot applications, annotate the class with `@Component`.
+
+Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
+
+For more information about event handling in workflows, see xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events].
+
+For more information about the Data-Index GraphQL service, see xref:../08-developing-stateful-workflows/data-index-graphql-api.adoc[Data-Index GraphQL API].
+
+For more information about the Data-Audit API, see xref:../08-developing-stateful-workflows/data-audit-api.adoc[Data-Audit API].
+
+=== Contract reference
+
+Implement `org.kie.kogito.event.EventPublisher`. Registration is automatic using dependency injection in both Quarkus and Spring Boot. Multiple publishers can coexist, and the engine invokes each registered publisher.
+
+.Custom Event Publisher contract methods
+[cols="30%,25%,25%,20%",options="header"]
+|===
+|Method |When invoked |Parameters |Return value
+
+|`publish(DataEvent<?> event)`
+|The engine calls this method once per individual event when emitted outside a batch context or during custom iteration.
+|The `event` parameter provides a `DataEvent` subtype, such as `ProcessInstanceStateDataEvent`, `ProcessInstanceNodeDataEvent`, `ProcessInstanceVariableDataEvent`, or `UserTaskInstanceStateDataEvent`.
+|This method does not return a value.
+
+|`publish(Collection<DataEvent<?>> events)`
+|The engine calls this method once per Unit of Work transaction commit with all events accumulated during that transaction.
+|The `events` parameter provides an ordered collection of all `DataEvent` instances from the current Unit of Work.
+|This method does not return a value. Custom implementations typically delegate to `publish(event)` for each element or write batches directly to the target data store.
+|===
+
+==== Event discrimination pattern
+
+Inspect the concrete type of `DataEvent` to extract typed event data:
+
+[source,java]
+----
+if (event instanceof ProcessInstanceStateDataEvent e) {
+    // Process instance started, completed, or aborted
+    String processId = e.getData().getProcessId();
+} else if (event instanceof ProcessInstanceNodeDataEvent e) {
+    // Node triggered or left
+    String nodeName = e.getData().getNodeName();
+} else if (event instanceof ProcessInstanceVariableDataEvent e) {
+    // Process variable updated
+    String varName = e.getData().getVariableName();
+} else if (event instanceof UserTaskInstanceStateDataEvent e) {
+    // User task lifecycle status changed
+    String taskName = e.getData().getUserTaskDefinition();
+}
+----
+
+=== Framework implementations
+
+==== Quarkus
+
+[source,java]
+----
+package com.ibm.bamoe;
+
+import java.util.Collection;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.elasticsearch.client.Request;
+import org.elasticsearch.client.RestClient;
+import org.kie.kogito.event.DataEvent;
+import org.kie.kogito.event.EventPublisher;
+import org.kie.kogito.event.process.ProcessInstanceStateDataEvent;
+import org.kie.kogito.event.usertask.UserTaskInstanceStateDataEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+@ApplicationScoped
+public class ElasticsearchEventPublisher implements EventPublisher {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ElasticsearchEventPublisher.class);
+
+    @Inject
+    RestClient restClient;
+
+    @Inject
+    ObjectMapper objectMapper;
+
+    @Override
+    public void publish(DataEvent<?> event) {
+        if (event == null) return;
+        try {
+            if (event instanceof ProcessInstanceStateDataEvent) {
+                ProcessInstanceStateDataEvent pEvent = (ProcessInstanceStateDataEvent) event;
+                upsert("process-instances", pEvent.getData().getProcessInstanceId(), pEvent.getData());
+            } else if (event instanceof UserTaskInstanceStateDataEvent) {
+                UserTaskInstanceStateDataEvent uEvent = (UserTaskInstanceStateDataEvent) event;
+                upsert("user-tasks", uEvent.getData().getUserTaskInstanceId(), uEvent.getData());
+            }
+        } catch (Exception e) {
+            LOGGER.error("Elasticsearch publish failed", e);
+        }
+    }
+
+    @Override
+    public void publish(Collection<DataEvent<?>> events) {
+        if (events != null) events.forEach(this::publish);
+    }
+
+    private void upsert(String index, String id, Object payload) throws Exception {
+        Request req = new Request("PUT", "/" + index + "/_doc/" + id);
+        req.setJsonEntity(objectMapper.writeValueAsString(payload));
+        restClient.performRequest(req);
+    }
+}
+----
+
+==== Spring Boot
+
+[source,java]
+----
+package com.ibm.bamoe;
+
+import java.util.Collection;
+import org.elasticsearch.client.Request;
+import org.elasticsearch.client.RestClient;
+import org.kie.kogito.event.DataEvent;
+import org.kie.kogito.event.EventPublisher;
+import org.kie.kogito.event.process.ProcessInstanceStateDataEvent;
+import org.kie.kogito.event.usertask.UserTaskInstanceStateDataEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+@Component
+public class ElasticsearchEventPublisher implements EventPublisher {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ElasticsearchEventPublisher.class);
+
+    @Autowired
+    private RestClient restClient;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Override
+    public void publish(DataEvent<?> event) {
+        if (event == null) return;
+        try {
+            if (event instanceof ProcessInstanceStateDataEvent) {
+                ProcessInstanceStateDataEvent pEvent = (ProcessInstanceStateDataEvent) event;
+                upsert("process-instances", pEvent.getData().getProcessInstanceId(), pEvent.getData());
+            } else if (event instanceof UserTaskInstanceStateDataEvent) {
+                UserTaskInstanceStateDataEvent uEvent = (UserTaskInstanceStateDataEvent) event;
+                upsert("user-tasks", uEvent.getData().getUserTaskInstanceId(), uEvent.getData());
+            }
+        } catch (Exception e) {
+            LOGGER.error("Elasticsearch publish failed", e);
+        }
+    }
+
+    @Override
+    public void publish(Collection<DataEvent<?>> events) {
+        if (events != null) events.forEach(this::publish);
+    }
+
+    private void upsert(String index, String id, Object payload) throws Exception {
+        Request req = new Request("PUT", "/" + index + "/_doc/" + id);
+        req.setJsonEntity(objectMapper.writeValueAsString(payload));
+        restClient.performRequest(req);
+    }
+}
+----
