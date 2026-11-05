@@ -59,6 +59,8 @@ The following table shows more detail on message events and the corresponding Ka
 
 |===
 
+NOTE: The `mp.messaging.*` channel properties shown in the table apply only to Quarkus based applications. In Spring Boot applications, the equivalent topic mappings are configured with properties prefixed with `kogito.addon.cloudevents.kafka`, for example `kogito.addon.cloudevents.kafka.kogito_outgoing_stream.correlation=correlation`. For more information, see xref:event-driven-workflow.adoc#_configuration_in_application_properties[Configuration in application.properties].
+
 // Correlation feature (although this is advanced and could also be linking to the process-event-driven example itself)
 
 To configure messaging capabilities for your _Business Services_ in Quarkus add the `org.kie:kie-addons-quarkus-messaging` dependency. For the dependency, see xref:../12-reference/maven-repository-libraries.adoc#_workflows_quarkus_add_ons_and_extra_features[Workflows (Quarkus add-ons and extra features)].
@@ -119,7 +121,11 @@ See the full correlation configuration in `bamoe-examples/process-event-driven/h
 
 === Configuration in application.properties
 
-The following properties are required to configure messaging channels for correlation:
+The following properties are required to configure messaging channels for correlation.
+
+==== Quarkus
+
+NOTE: The `mp.messaging.*` and `kafka.bootstrap.servers` properties apply only to Quarkus based applications.
 
 [source,properties]
 ----
@@ -135,6 +141,32 @@ mp.messaging.incoming.<channel-name>.auto.offset.reset=earliest
 mp.messaging.outgoing.<channel-name>.connector=smallrye-kafka
 mp.messaging.outgoing.<channel-name>.value.serializer=org.apache.kafka.common.serialization.StringSerializer
 ----
+
+==== Spring Boot
+
+In Spring Boot applications, the Kafka connection is configured with the `spring.kafka.*` properties, and the mapping of messages to Kafka topics is configured with properties prefixed with `kogito.addon.cloudevents.kafka`. The default incoming and outgoing streams are named `kogito_incoming_stream` and `kogito_outgoing_stream`.
+
+[source,properties]
+----
+# Kafka Bootstrap Servers
+spring.kafka.bootstrap-servers=localhost:9092
+
+# Consumer Configuration
+spring.kafka.consumer.group-id=travellers-group
+spring.kafka.consumer.auto-offset-reset=earliest
+spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+
+# Producer Configuration
+spring.kafka.producer.key-serializer=org.apache.kafka.common.serialization.StringSerializer
+spring.kafka.producer.value-serializer=org.apache.kafka.common.serialization.StringSerializer
+
+# Outgoing streams
+kogito.addon.cloudevents.kafka.kogito_outgoing_stream.correlation=correlation
+kogito.addon.cloudevents.kafka.kogito_outgoing_stream.processedtravelers=processedtravelers
+----
+
+For a description of the `spring.kafka.*` properties, see xref:event-driven-workflow.adoc#_configuring_process_events_in_spring_boot[Configuring process events in Spring Boot].
 
 == Message Routing with kogitoprocrefid
 
@@ -227,6 +259,10 @@ In Spring Boot, you configure process event capabilities for your _Business Serv
 
 The Process event add-on for Spring Boot is specific to Kafka. Therefore, you do not need to add additional dependencies to use an event broker.
 
+=== Configuring process events in Quarkus
+
+NOTE: The `mp.messaging.*` and `kafka.bootstrap.servers` properties described in this section apply only to Quarkus based applications. For Spring Boot applications, see xref:event-driven-workflow.adoc#_configuring_process_events_in_spring_boot[Configuring process events in Spring Boot].
+
 For Quarkus, the {PRODUCT_SHORT} process event add-on implementation is based on Smallrye Messaging library, which provides a set of connectors for event brokers, such as JMS, AMQP, and Kafka. The Smallrye connector dependency is part of the `io.quarkus:quarkus-messaging-kafka` dependencey.
 
 Smallrye defines an abstraction named channel to enable multi-broker support. For every channel that you define in your _Business service_ application, you can specify the connector to use for that channel using the following form:
@@ -287,6 +323,58 @@ Additionally, you can disable the publishing on any channel by setting the relat
 kogito.events.usertasks.enabled=false
 kogito.events.variables.enabled=false
 ----
+
+[#_configuring_process_events_in_spring_boot]
+=== Configuring process events in Spring Boot
+
+In Spring Boot applications, the Kafka connection and the serialization of the process events are configured using the standard Spring Kafka properties.
+
+Add the following properties to your `application.properties` file:
+
+[source,properties,subs="+attributes"]
+----
+# Kafka Bootstrap Servers
+spring.kafka.bootstrap-servers=localhost:9092
+
+# Consumer Configuration
+spring.kafka.consumer.group-id=travellers-group
+spring.kafka.consumer.auto-offset-reset=earliest
+spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+spring.kafka.consumer.value-deserializer=org.apache.kafka.common.serialization.StringDeserializer
+
+# Producer Configuration
+spring.kafka.producer.key-serializer=org.apache.kafka.common.serialization.StringSerializer
+spring.kafka.producer.value-serializer=org.apache.kafka.common.serialization.StringSerializer
+----
+
+The following table describes the Spring Kafka properties:
+
+[cols="1,2"]
+|===
+|*Property* |*Description*
+
+|`spring.kafka.bootstrap-servers`
+|Comma-separated list of Kafka broker addresses used to establish the initial connection.
+
+|`spring.kafka.consumer.group-id`
+|Unique identifier of the consumer group that the application belongs to.
+
+|`spring.kafka.consumer.auto-offset-reset`
+|Defines what the consumer does when there is no initial offset or the offset no longer exists on the server, for example `earliest` or `latest`.
+
+|`spring.kafka.consumer.key-deserializer`
+|Deserializer class used for the keys of consumed records.
+
+|`spring.kafka.consumer.value-deserializer`
+|Deserializer class used for the values of consumed records.
+
+|`spring.kafka.producer.key-serializer`
+|Serializer class used for the keys of produced records.
+
+|`spring.kafka.producer.value-serializer`
+|Serializer class used for the values of produced records.
+
+|===
 
 == Managing Event Data
 
