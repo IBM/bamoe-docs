@@ -72,28 +72,28 @@ Extend `DefaultKogitoWorkItemHandler` and override the callback methods wired to
 |Method |When invoked |Parameters |Return value
 
 |`activateWorkItemHandler(manager, handler, workItem, transition)`
-|The engine invokes this method when entering a BPMN node, as the process token reaches the Custom Task node and the activate transition is dispatched.
-a|* `manager`: The work-item manager.
-* `handler`: This handler instance.
-* `workItem`: Carries all BPMN Data Input values, accessible through `workItem.getParameter(name)`.
+|The engine invokes this method when the process token reaches the Custom Task node and the activate transition is dispatched.
+a|* `manager`: The work item manager.
+* `handler`: The current handler instance.
+* `workItem`: The work item that carries all BPMN Data Input values, which are accessible through `workItem.getParameter(name)`.
 * `transition`: The incoming transition token.
 |Return an `Optional<WorkItemTransition>` containing `handler.completeTransition(...)` to complete the task synchronously. Return `Optional.empty()` to park the work item and complete it later asynchronously.
 
 |`abortWorkItemHandler(manager, handler, workItem, transition)`
 |The engine invokes this method when the enclosing process instance is aborted, when a timer or compensation forces the cancellation of the node, or when a user calls the abort REST endpoint.
-a|* `manager`: The work-item manager.
-* `handler`: This handler instance.
-* `workItem`: Carries all BPMN Data Input values, accessible through `workItem.getParameter(name)`.
+a|* `manager`: The work item manager.
+* `handler`: The current handler instance.
+* `workItem`: The work item that carries all BPMN Data Input values, which are accessible through `workItem.getParameter(name)`.
 * `transition`: The incoming transition token.
 |Return `Optional.empty()` because abort handlers perform cleanup only and do not chain subsequent transitions.
 
 |`completeWorkItemHandler(manager, handler, workItem, transition)`
 |The engine invokes this method when the complete transition fires upon work item completion or when a user calls the complete REST endpoint.
-a|* `manager`: The work-item manager.
-* `handler`: This handler instance.
-* `workItem`: Carries all BPMN Data Input values, accessible through `workItem.getParameter(name)`.
-* `transition`: The incoming transition token, where `transition.data` contains the output parameter map.
-|Return `Optional.empty()` in most standard implementations.
+a|* `manager`: The work item manager.
+* `handler`: The current handler instance.
+* `workItem`: The work item that carries all BPMN Data Input values, which are accessible through `workItem.getParameter(name)`.
+* `transition`: The incoming transition token. The `transition.data` field contains the output parameter map.
+|In most standard implementations, return `Optional.empty()`.
 |===
 
 ==== Reading inputs and writing outputs
@@ -105,7 +105,7 @@ Inside your handler implementation, extract input values mapped from BPMN Data I
 // Read a BPMN Data Input
 String accountId = (String) workItem.getParameter("AccountId");
 
-// Write outputs back to the process -- pass them in the results map
+// Write outputs back to the process by passing them in the results map
 Map<String, Object> results = new HashMap<>();
 results.put("TransactionId", "txn-123");
 return Optional.of(handler.completeTransition(workItem.getPhaseStatus(), results));
@@ -244,7 +244,7 @@ Extend `DefaultProcessEventListener`, which is a no-op adapter, and override onl
 |The `event.getProcessInstance.getState` method returns the final status code of the instance.
 
 |`afterProcessCompleted(ProcessCompletedEvent)`
-|The engine invokes this method right after marking the instance terminal and committing all persisted state changes.
+|The engine invokes this method right after marking the instance as terminal and committing all persisted state changes.
 |The `event.getProcessInstance.getState` method returns the final status code of the instance.
 
 |`beforeNodeTriggered(ProcessNodeTriggeredEvent)`
@@ -573,8 +573,8 @@ Extend `BasicUserTaskAssignmentStrategy` and override the `computeAssignment` me
 
 |`computeAssignment(userTaskInstance, identityProvider)`
 |The engine invokes this method at task activation after potential owners are resolved from the BPMN definition.
-a|* `userTaskInstance`: Provides the task name, description, candidate users and groups, and input data.
-* `identityProvider`: Provides the current request or thread identity context, which can be the system user during automatic activation.
+a|* `userTaskInstance`: The user task instance, which provides the task name, description, candidate users and groups, and input data.
+* `identityProvider`: The identity provider, which supplies the current request or thread identity context. This context can be the system user during automatic activation.
 |Return an `Optional<String>` containing the username to assign as the actual owner. Return `Optional.empty()` to leave the task open for manual claiming from the candidate pool.
 |===
 
@@ -678,7 +678,7 @@ Implement `org.kie.kogito.usertask.lifecycle.UserTaskLifeCycle`. The engine repl
 |`newTransitionToken(transitionId, userTaskInstance, data)`
 |The engine calls this method to construct a transition token before any state change occurs.
 a|* `transitionId`: The requested transition identifier.
-* `userTaskInstance`: The current task state.
+* `userTaskInstance`: The current user task instance.
 * `data`: The payload data, such as task outputs, user claims, or reassignment parameters.
 |Return a `UserTaskTransitionToken` containing the source state, target state, and data map. Throw a `UserTaskTransitionException` if the transition is invalid from the current state.
 
@@ -686,14 +686,14 @@ a|* `transitionId`: The requested transition identifier.
 |The engine calls this method as the core execution hook to transition the task from one state to another.
 a|* `userTaskInstance`: The mutable user task instance.
 * `transitionToken`: The transition token constructed by `newTransitionToken`.
-* `identity`: The acting user identity context.
+* `identity`: The identity context of the acting user.
 |Return an `Optional` containing a chained token to trigger an immediate subsequent transition, such as an automatic claim after activation, or return `Optional.empty()` when finished.
 
 |`allowedTransitions(userTaskInstance, identity)`
 |The engine and REST API call this method to determine which transitions are currently available to the caller.
 a|* `userTaskInstance`: The current user task instance.
-* `identity`: The requesting user identity context.
-|Return a `List` of `UserTaskTransition` instances filtered to transitions valid from the current task status.
+* `identity`: The identity context of the requesting user.
+|Return a `List` of `UserTaskTransition` instances that are valid for the current task status.
 
 |`newCompleteTransitionToken(userTaskInstance, data)`
 |The engine calls this shortcut method when a user completes the task through the API.
@@ -702,7 +702,7 @@ a|* `userTaskInstance`: The current user task instance.
 |Return the `UserTaskTransitionToken` for the completion transition.
 
 |`newAbortTransitionToken(userTaskInstance, data)`
-|The engine calls this shortcut method when the engine aborts the task.
+|The engine calls this shortcut method when it aborts the task.
 a|* `userTaskInstance`: The current user task instance.
 * `data`: The abort data map.
 |Return the `UserTaskTransitionToken` for the abort transition.
@@ -1064,7 +1064,7 @@ kogito.processes.businessCalendar=org.kie.kogito.calendar.custom.CustomCalendar
 
 A Custom Event Publisher exports engine execution events directly to enterprise logging and data stores, such as Elasticsearch, OpenSearch, Splunk, or Kafka, without relying on the separate Data-Index service. At the end of every Unit of Work (transaction commit), the engine gathers all generated data events and publishes them.
 
-Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example _Business Service_ projects].
+Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
 
 For more information about event handling in workflows, see xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events].
 
@@ -1082,13 +1082,13 @@ Implement `org.kie.kogito.event.EventPublisher`. Registration is automatic using
 |Method |When invoked |Parameters |Return value
 
 |`publish(DataEvent<?> event)`
-|The engine calls this method once per individual event when emitted outside a batch context or during custom iteration.
-|The `event` parameter provides a `DataEvent` subtype, such as `ProcessInstanceStateDataEvent`, `ProcessInstanceNodeDataEvent`, `ProcessInstanceVariableDataEvent`, or `UserTaskInstanceStateDataEvent`.
+|The engine calls this method once per individual event when the event is emitted outside a batch context or during custom iteration.
+|The `event` parameter is a `DataEvent` subtype, such as `ProcessInstanceStateDataEvent`, `ProcessInstanceNodeDataEvent`, `ProcessInstanceVariableDataEvent`, or `UserTaskInstanceStateDataEvent`.
 |This method does not return a value.
 
 |`publish(Collection<DataEvent<?>> events)`
 |The engine calls this method once per Unit of Work transaction commit with all events accumulated during that transaction.
-|The `events` parameter provides an ordered collection of all `DataEvent` instances from the current Unit of Work.
+|The `events` parameter is an ordered collection of all `DataEvent` instances from the current Unit of Work.
 |This method does not return a value. Custom implementations typically delegate to `publish(event)` for each element or write batches directly to the target data store.
 |===
 
