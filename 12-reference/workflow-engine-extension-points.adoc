@@ -4,12 +4,12 @@ include::../_styles/images.adoc[]
 
 {PRODUCT} provides multiple programmatic extension points to extend and customize the Workflow Engine using custom Java code and developer APIs. These extension points allow you to execute custom task logic, intercept engine and user task lifecycle events, automate task assignments, customize human task state machines, calculate business-aware calendar deadlines, and export runtime event streams directly to external systems.
 
-Each extension point is registered using the dependency injection mechanism native to your target runtime framework, such as Contexts and Dependency Injection in Quarkus or Spring `@Component` scanning in Spring Boot.
+Most extension points are registered using the dependency injection mechanism native to your target runtime framework, such as Contexts and Dependency Injection (CDI) in Quarkus or Spring `@Component` scanning in Spring Boot. The Business Calendar extension point is registered using a configuration property instead.
 
 The following table provides an overview of the supported programmatic extension points in the {PRODUCT_SHORT} Workflow Engine:
 
 .Workflow Engine programmatic extension points overview
-[cols="20%,25%,35%,20%",options="header"]
+[cols="20%,20%,35%,25%",options="header"]
 |===
 |Extension point |Interface or base class |Purpose |Registration mechanism
 
@@ -19,24 +19,24 @@ The following table provides an overview of the supported programmatic extension
 |`DefaultWorkItemHandlerConfig` using `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
 
 |xref:#process-event-listener[Process Event Listener]
-|`ProcessEventListener`, `DefaultProcessEventListener`
+|`DefaultProcessEventListener`
 |Intercepts real-time workflow lifecycle events to produce audit trails, capture metrics, or inject distributed tracing spans.
-|`@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+|`DefaultProcessEventListener` using `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
 
 |xref:#user-task-event-listener[User Task Event Listener]
 |`UserTaskEventListener`
 |Captures human task lifecycle status changes, assignment updates, deadline notifications, and variable mutations.
-|`@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+|`UserTaskEventListener` using `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
 
 |xref:#user-task-assignment-strategy[User Task Assignment Strategy]
-|`BasicUserTaskAssignmentStrategy`, `UserTaskAssignmentStrategy`
+|`BasicUserTaskAssignmentStrategy`
 |Programmatically computes potential owners and automatically assigns an actual owner to a user task at runtime.
-|`@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+|`BasicUserTaskAssignmentStrategy` using `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
 
 |xref:#user-task-lifecycle[User Task Lifecycle]
 |`UserTaskLifeCycle`
 |Replaces the built-in human task state machine with a custom state machine, transitions, and executors.
-|`@Singleton` in Quarkus or `@Component` in Spring Boot.
+|`UserTaskLifeCycle` using `@Singleton` in Quarkus or `@Component` in Spring Boot.
 
 |xref:#business-calendar[Business Calendar]
 |`BusinessCalendar`
@@ -46,7 +46,7 @@ The following table provides an overview of the supported programmatic extension
 |xref:#event-publisher[Custom Event Publisher]
 |`EventPublisher`
 |Exports engine execution events directly to external stores at transaction boundaries.
-|`@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
+|`EventPublisher` using `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot.
 |===
 
 [#work-item-handler]
@@ -54,11 +54,9 @@ The following table provides an overview of the supported programmatic extension
 
 A Work Item Handler enables developers to execute arbitrary Java logic, call external microservices and APIs, such as REST, Kafka, gRPC, or mainframe protocols, or integrate legacy enterprise backends when a process instance reaches a BPMN Custom Task node. When a workflow token arrives at a custom task node, the Workflow Engine delegates execution to the registered handler instance. The handler reads input parameters mapped from the BPMN definition, performs business computations or service invocations, and returns results back into the process instance variables.
 
-You implement a custom handler by extending the `org.kie.kogito.process.workitems.impl.DefaultKogitoWorkItemHandler` base class and registering it with `DefaultWorkItemHandlerConfig`. In Quarkus applications, annotate the configuration class with `@ApplicationScoped`. In Spring Boot applications, annotate the configuration class with `@Component`.
+Reference implementation examples are available in the `process-error-handling` and `process-rest-workitem-quarkus` sample applications.
 
-Reference implementation examples are available in the `process-error-handling`, `process-rest-workitem-quarkus`, and `process-rest-workitem-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
-
-For more information about creating and configuring custom work item handlers, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#custom-wih[Extending the Workflow Engine -> Creating a custom WorkItemHandler].
+For more information about creating and configuring custom work item handlers, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#custom-wih[Creating a custom WorkItemHandler].
 
 For more information about pre-built work item handlers, see xref:../08-developing-stateful-workflows/work-item-handler-library/index.adoc[WorkItemHandler Library].
 
@@ -74,19 +72,28 @@ Extend `DefaultKogitoWorkItemHandler` and override the callback methods wired to
 |Method |When invoked |Parameters |Return value
 
 |`activateWorkItemHandler(manager, handler, workItem, transition)`
-|The engine invokes this method when the process token reaches the Custom Task node and dispatches the activate transition.
-|The `manager` parameter provides the work-item manager. The `handler` parameter provides this handler instance. The `workItem` parameter carries all BPMN Data Input values accessible through `workItem.getParameter`. The `transition` parameter carries the incoming transition token.
-|Return `Optional.of` containing `handler.completeTransition` to complete the task synchronously. Return `Optional.empty` to park the work item and complete it later asynchronously.
+|The engine invokes this method when entering a BPMN node, as the process token reaches the Custom Task node and the activate transition is dispatched.
+a|* `manager`: The work-item manager.
+* `handler`: This handler instance.
+* `workItem`: Carries all BPMN Data Input values, accessible through `workItem.getParameter(name)`.
+* `transition`: The incoming transition token.
+|Return an `Optional<WorkItemTransition>` containing `handler.completeTransition(...)` to complete the task synchronously. Return `Optional.empty()` to park the work item and complete it later asynchronously.
 
 |`abortWorkItemHandler(manager, handler, workItem, transition)`
-|The engine invokes this method when the enclosing process instance is aborted, when a timer or compensation forces cancellation of the node, or when an administrator triggers an abort request through the REST API.
-|The method receives the same parameters as `activateWorkItemHandler`.
-|Return `Optional.empty` because abort handlers perform cleanup only and do not chain subsequent transitions.
+|The engine invokes this method when the enclosing process instance is aborted, when a timer or compensation forces the cancellation of the node, or when a user calls the abort REST endpoint.
+a|* `manager`: The work-item manager.
+* `handler`: This handler instance.
+* `workItem`: Carries all BPMN Data Input values, accessible through `workItem.getParameter(name)`.
+* `transition`: The incoming transition token.
+|Return `Optional.empty()` because abort handlers perform cleanup only and do not chain subsequent transitions.
 
 |`completeWorkItemHandler(manager, handler, workItem, transition)`
-|The engine invokes this method when the complete transition fires upon work item completion or when a complete request is sent to the REST endpoint.
-|The method receives the same parameters as `activateWorkItemHandler`, and `transition.data` holds the output parameter map.
-|Return `Optional.empty` in most standard implementations.
+|The engine invokes this method when the complete transition fires upon work item completion or when a user calls the complete REST endpoint.
+a|* `manager`: The work-item manager.
+* `handler`: This handler instance.
+* `workItem`: Carries all BPMN Data Input values, accessible through `workItem.getParameter(name)`.
+* `transition`: The incoming transition token, where `transition.data` contains the output parameter map.
+|Return `Optional.empty()` in most standard implementations.
 |===
 
 ==== Reading inputs and writing outputs
@@ -168,7 +175,7 @@ public class PaymentWorkItemHandler extends DefaultKogitoWorkItemHandler {
 
 === Framework registration
 
-To register the custom Work Item Handler with the engine, extend `DefaultWorkItemHandlerConfig` and register the task name matching your BPMN Custom Task node name.
+To register the custom Work Item Handler with the engine, extend `DefaultWorkItemHandlerConfig` and register your handler instance, as shown in the following examples.
 
 ==== Quarkus
 
@@ -204,16 +211,12 @@ public class CustomWorkItemHandlerConfig extends DefaultWorkItemHandlerConfig {
 }
 ----
 
----
-
 [#process-event-listener]
 == Process Event Listener
 
 A Process Event Listener intercepts real-time workflow lifecycle events across the engine runtime. It allows applications to produce audit records, gather operational telemetry and performance metrics, extract business insights, or inject distributed tracing spans using OpenTelemetry.
 
-The Workflow Engine automatically invokes listener callbacks immediately before and after every major lifecycle transition, including process instance start and completion, node entry and exit, variable mutations, SLA threshold violations, and process instance migrations.
-
-You implement a listener by extending the `org.kie.api.event.process.DefaultProcessEventListener` class or implementing `org.kie.api.event.process.ProcessEventListener`. In Quarkus applications, annotate the class with `@ApplicationScoped`. In Spring Boot applications, annotate the class with `@Component`.
+The Workflow Engine automatically invokes listener callbacks immediately before and after every major lifecycle transition, including process instance start and completion, node entry and exit, variable mutations, service level agreement (SLA) violations, and process instance migrations.
 
 Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
 
@@ -221,7 +224,7 @@ For more information about event handling in workflows, see xref:../08-developin
 
 === Contract reference
 
-Extend `DefaultProcessEventListener` and override only the callback methods your application requires. All callback methods receive a typed event object that exposes the runtime execution context.
+Extend `DefaultProcessEventListener`, which is a no-op adapter, and override only the callback methods your application requires. All callback methods receive a typed event object that exposes the runtime execution context. The Workflow Engine registers the listener automatically using CDI in Quarkus or `@Component` scanning in Spring Boot, so no explicit wiring is required.
 
 .Process Event Listener contract methods
 [cols="35%,35%,30%",options="header"]
@@ -234,7 +237,7 @@ Extend `DefaultProcessEventListener` and override only the callback methods your
 
 |`afterProcessStarted(ProcessStartedEvent)`
 |The engine invokes this method right after starting the process instance and initializing process variables.
-|The method provides the same event fields as `beforeProcessStarted`.
+|The `event.getProcessInstance` method provides access to the instance identifier, process definition identifier, state, and process variables.
 
 |`beforeProcessCompleted(ProcessCompletedEvent)`
 |The engine invokes this method right before the process instance reaches a terminal state, such as completed or aborted.
@@ -242,7 +245,7 @@ Extend `DefaultProcessEventListener` and override only the callback methods your
 
 |`afterProcessCompleted(ProcessCompletedEvent)`
 |The engine invokes this method right after marking the instance terminal and committing all persisted state changes.
-|The method provides the same event fields as `beforeProcessCompleted`.
+|The `event.getProcessInstance.getState` method returns the final status code of the instance.
 
 |`beforeNodeTriggered(ProcessNodeTriggeredEvent)`
 |The engine invokes this method right before entering a BPMN node when an incoming connection fires.
@@ -250,7 +253,7 @@ Extend `DefaultProcessEventListener` and override only the callback methods your
 
 |`afterNodeTriggered(ProcessNodeTriggeredEvent)`
 |The engine invokes this method right after entering the node.
-|The method provides the same event fields as `beforeNodeTriggered`.
+|The `event.getNodeInstance` method provides the node identifier, node name, and node type.
 
 |`beforeNodeLeft(ProcessNodeLeftEvent)`
 |The engine invokes this method right before leaving a node when an outgoing connection fires.
@@ -258,7 +261,7 @@ Extend `DefaultProcessEventListener` and override only the callback methods your
 
 |`afterNodeLeft(ProcessNodeLeftEvent)`
 |The engine invokes this method right after exiting the node.
-|The method provides the same event fields as `beforeNodeLeft`.
+|The `event.getNodeInstance` method provides the node instance metadata.
 
 |`beforeVariableChanged(ProcessVariableChangedEvent)`
 |The engine invokes this method right before modifying the value of a process variable.
@@ -266,7 +269,7 @@ Extend `DefaultProcessEventListener` and override only the callback methods your
 
 |`afterVariableChanged(ProcessVariableChangedEvent)`
 |The engine invokes this method right after applying the variable update.
-|The method provides the same event fields as `beforeVariableChanged`.
+|The `event.getProcessInstance` and `event.getNodeInstance` methods provide the affected instance and node metadata.
 
 |`beforeSLAViolated(SLAViolatedEvent)` / `afterSLAViolated(SLAViolatedEvent)`
 |The engine invokes these methods when an SLA deadline is breached on a process instance or node.
@@ -282,6 +285,8 @@ Extend `DefaultProcessEventListener` and override only the callback methods your
 |===
 
 === Framework implementations
+
+To register a custom Process Event Listener with the engine, extend `DefaultProcessEventListener` and annotate your class with `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot, as shown in the following examples.
 
 ==== Quarkus
 
@@ -397,24 +402,18 @@ public class TestProcessEventListener extends DefaultProcessEventListener {
 }
 ----
 
----
-
 [#user-task-event-listener]
 == User Task Event Listener
 
-A User Task Event Listener provides a dedicated observation mechanism tailored to human task interactions. It captures changes in user task lifecycle status, such as transitioning from Created to Ready, Reserved, or Completed. It also tracks updates to potential owners and actual owners, reassignment events, deadline escalations, attachment modifications, comments, and form data input and output mutations. Multiple listeners can be registered simultaneously to handle specialized auditing, alerting, and notification logic.
-
-You implement a listener by implementing the `org.kie.kogito.usertask.UserTaskEventListener` interface. In Quarkus applications, annotate the class with `@ApplicationScoped`. In Spring Boot applications, annotate the class with `@Component`.
+A User Task Event Listener provides a dedicated observation mechanism tailored to human task interactions. It captures changes in user task lifecycle status, such as Created to Ready, Ready to Reserved, or Reserved to Completed. It also tracks updates to potential owners and actual owners, reassignment events, deadline escalations, attachment modifications, comments, and form data input and output mutations. Multiple listeners can coexist.
 
 Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
 
-For more information about human task interactions and the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[User Tasks API].
-
-For more information about modeling user tasks in BPMN, see xref:../08-developing-stateful-workflows/authoring-workflows.adoc#user-tasks[Authoring Workflows with BPMN -> User Tasks].
+For more information about human task interactions and the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[The User Tasks Lifecycles and API].
 
 === Contract reference
 
-Implement the `org.kie.kogito.usertask.UserTaskEventListener` interface. All methods define default implementations, allowing you to override only the callbacks that your application requires.
+Implement the `org.kie.kogito.usertask.UserTaskEventListener` interface. All methods have default no-op implementations, allowing you to override only the callbacks that your application requires. The Workflow Engine registers the listener automatically using CDI in Quarkus or `@Component` scanning in Spring Boot.
 
 .User Task Event Listener contract methods
 [cols="35%,35%,30%",options="header"]
@@ -451,6 +450,8 @@ Implement the `org.kie.kogito.usertask.UserTaskEventListener` interface. All met
 |===
 
 === Framework implementations
+
+To register a custom User Task Event Listener with the engine, implement `UserTaskEventListener` and annotate your class with `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot, as shown in the following examples.
 
 ==== Quarkus
 
@@ -550,24 +551,20 @@ public class TestUserTaskEventListener implements UserTaskEventListener {
 }
 ----
 
----
-
 [#user-task-assignment-strategy]
 == User Task Assignment Strategy
 
-A User Task Assignment Strategy programmatically evaluates potential owners and automatically assigns an actual owner to a user task at runtime. When a user task transitions to the Ready status upon activation, the Workflow Engine invokes the registered strategy to compute the assignment based on task metadata, candidate roles, current identity context, or workload distribution algorithms. If the strategy resolves an owner, the task automatically transitions to the Reserved status without requiring manual user claiming. If no assignment is resolved, the task remains available in the candidate pool for eligible users.
-
-You implement a custom assignment strategy by extending `org.kie.kogito.usertask.impl.BasicUserTaskAssignmentStrategy` or implementing `org.kie.kogito.usertask.UserTaskAssignmentStrategy`. In Quarkus applications, annotate the class with `@ApplicationScoped`. In Spring Boot applications, annotate the class with `@Component`.
+A User Task Assignment Strategy programmatically evaluates potential owners and automatically assigns an actual owner to a user task at runtime. When a user task is activated and transitions to the Ready status, the Workflow Engine invokes the registered strategy to compute the assignment. If the strategy returns a user identifier, the engine claims the task for that user immediately. If the strategy returns no assignment, the task remains in the candidate pool for manual claiming.
 
 A reference implementation example is available in the `process-user-tasks-subsystem` sample application. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
 
-For more information about configuring user task assignment strategies, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#user-task-assignment[Extending the Workflow Engine -> Configuring User Task assignment strategies].
+For more information about configuring user task assignment strategies, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#user-task-assignment[Configuring User Task assignment strategies].
 
-For more information about the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[User Tasks API].
+For more information about the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[The User Tasks Lifecycles and API].
 
 === Contract reference
 
-Extend `BasicUserTaskAssignmentStrategy` and override the `computeAssignment` method. The engine invokes this strategy once per task activation immediately after the task transitions from Initialized to Ready. When a user identifier is returned, the default lifecycle chains an automatic claim transition moving the task directly to Reserved.
+Extend `BasicUserTaskAssignmentStrategy` and override the `computeAssignment` method. The engine invokes this strategy once per task activation immediately after the task transitions from Initialized to Ready. If the default lifecycle chains an automatic claim transition when a user identifier is returned, the task moves to Reserved without any user interaction.
 
 .User Task Assignment Strategy contract methods
 [cols="30%,20%,25%,25%",options="header"]
@@ -576,11 +573,14 @@ Extend `BasicUserTaskAssignmentStrategy` and override the `computeAssignment` me
 
 |`computeAssignment(userTaskInstance, identityProvider)`
 |The engine invokes this method at task activation after potential owners are resolved from the BPMN definition.
-|The `userTaskInstance` parameter provides the task name, description, candidate users and groups, and input data. The `identityProvider` parameter provides the current request or thread identity context.
-|Return `Optional.of` containing the resolved username to assign the task as actual owner. Return `Optional.empty` to leave the task unassigned in the candidate pool for manual claiming.
+a|* `userTaskInstance`: Provides the task name, description, candidate users and groups, and input data.
+* `identityProvider`: Provides the current request or thread identity context, which can be the system user during automatic activation.
+|Return an `Optional<String>` containing the username to assign as the actual owner. Return `Optional.empty()` to leave the task open for manual claiming from the candidate pool.
 |===
 
 === Framework implementations
+
+To register a custom User Task Assignment Strategy with the engine, extend `BasicUserTaskAssignmentStrategy` and annotate your class with `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot, as shown in the following examples.
 
 ==== Quarkus
 
@@ -642,18 +642,14 @@ public class CustomUserTaskAssignmentStrategyConfig extends BasicUserTaskAssignm
 }
 ----
 
----
-
 [#user-task-lifecycle]
 == User Task Lifecycle
 
-The User Task Lifecycle extension point allows developers to replace the default human task state machine with a fully customized lifecycle implementation. This capability is useful in scenarios where human workflows require custom stages, specialized approval transitions, role-dependent permission gates, or custom termination behaviors. By implementing the lifecycle contract, you define the complete list of valid states, allowed transitions, transition tokens, and transition execution handlers.
+The User Task Lifecycle extension point allows developers to replace the default human task state machine with their own user task lifecycle implementation. By implementing the lifecycle contract, you declare the valid states and transitions, and wire each transition to an executor method.
 
-You implement a custom lifecycle by implementing the `org.kie.kogito.usertask.lifecycle.UserTaskLifeCycle` interface. In Quarkus applications, annotate the class with `@Singleton`. In Spring Boot applications, annotate the class with `@Component`.
+Reference implementation examples are available in the https://github.com/apache/incubator-kie-examples/blob/main/kogito-quarkus-examples/process-usertasks-custom-lifecycle-quarkus/README.md[`process-usertasks-custom-lifecycle-quarkus`] and https://github.com/apache/incubator-kie-examples/blob/main/kogito-springboot-examples/process-usertasks-custom-lifecycle-springboot/README.md[`process-usertasks-custom-lifecycle-springboot`] sample applications. The examples are located in `incubator-kie-examples` external repository.
 
-Reference implementation examples are available in the `process-usertasks-custom-lifecycle-quarkus` and `process-usertasks-custom-lifecycle-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
-
-For more information about the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[User Tasks API].
+For more information about the User Tasks API, see xref:../08-developing-stateful-workflows/user-tasks.adoc[The User Tasks Lifecycles and API].
 
 === Contract reference
 
@@ -667,50 +663,54 @@ Implement `org.kie.kogito.usertask.lifecycle.UserTaskLifeCycle`. The engine repl
 |`startTransition()`
 |The engine calls this method once during initialization to determine which transition identifier fires on initial task creation.
 |This method does not take any parameters.
-|Return a string containing the identifier of the activation transition, such as `"activate"`.
+|Return a string containing the identifier of the activation transition.
 
 |`reassignTransition()`
 |The engine calls this method when a timer-driven reassignment fires.
 |This method does not take any parameters.
-|Return a string containing the identifier of the reassignment transition, such as `"reassign"`.
+|Return a string containing the identifier of the reassignment transition.
 
 |`abortTransition()`
-|The engine calls this method when the enclosing process is aborted and the task must be cancelled.
+|The engine calls this method when the enclosing process is aborted and the task must be canceled.
 |This method does not take any parameters.
-|Return a string containing the identifier of the abort transition, such as `"abort"`.
+|Return a string containing the identifier of the abort transition.
 
 |`newTransitionToken(transitionId, userTaskInstance, data)`
 |The engine calls this method to construct a transition token before any state change occurs.
-|The `transitionId` parameter provides the requested transition identifier. The `userTaskInstance` parameter provides the current task state. The `data` parameter provides payload data, such as task outputs, user claims, or reassignment parameters.
+a|* `transitionId`: The requested transition identifier.
+* `userTaskInstance`: The current task state.
+* `data`: The payload data, such as task outputs, user claims, or reassignment parameters.
 |Return a `UserTaskTransitionToken` containing the source state, target state, and data map. Throw a `UserTaskTransitionException` if the transition is invalid from the current state.
 
-|`newReassignmentTransitionToken(userTaskInstance, data)`
-|The engine calls this shortcut method when reassigning a task.
-|The method receives the `userTaskInstance` and the reassignment data map.
-|Return an `Optional` containing the `UserTaskTransitionToken`.
+|`transition(userTaskInstance, transitionToken, identity)`
+|The engine calls this method as the core execution hook to transition the task from one state to another.
+a|* `userTaskInstance`: The mutable user task instance.
+* `transitionToken`: The transition token constructed by `newTransitionToken`.
+* `identity`: The acting user identity context.
+|Return an `Optional` containing a chained token to trigger an immediate subsequent transition, such as an automatic claim after activation, or return `Optional.empty()` when finished.
+
+|`allowedTransitions(userTaskInstance, identity)`
+|The engine and REST API call this method to determine which transitions are currently available to the caller.
+a|* `userTaskInstance`: The current user task instance.
+* `identity`: The requesting user identity context.
+|Return a `List` of `UserTaskTransition` instances filtered to transitions valid from the current task status.
 
 |`newCompleteTransitionToken(userTaskInstance, data)`
 |The engine calls this shortcut method when a user completes the task through the API.
-|The method receives the `userTaskInstance` and the output data map.
+a|* `userTaskInstance`: The current user task instance.
+* `data`: The output data map.
 |Return the `UserTaskTransitionToken` for the completion transition.
 
 |`newAbortTransitionToken(userTaskInstance, data)`
 |The engine calls this shortcut method when the engine aborts the task.
-|The method receives the `userTaskInstance` and the data map.
+a|* `userTaskInstance`: The current user task instance.
+* `data`: The abort data map.
 |Return the `UserTaskTransitionToken` for the abort transition.
-
-|`transition(userTaskInstance, transitionToken, identity)`
-|This is the core execution hook that transitions the task from one state to another.
-|The `userTaskInstance` parameter provides the mutable task instance. The `transitionToken` parameter provides the token built by `newTransitionToken`. The `identity` parameter provides the acting user identity context.
-|Return an `Optional` containing a chained token to trigger an immediate subsequent transition, such as an automatic claim after activation, or return `Optional.empty` when finished.
-
-|`allowedTransitions(userTaskInstance, identity)`
-|The engine and REST API call this method to determine which transitions are currently available to the caller.
-|The `userTaskInstance` parameter provides the current task, and the `identity` parameter provides the requesting user identity context.
-|Return a `List` of `UserTaskTransition` instances filtered to transitions valid from the current task status.
 |===
 
 === Framework implementations
+
+To register a custom User Task Lifecycle with the engine, implement `UserTaskLifeCycle` and annotate your class with `@Singleton` in Quarkus or `@Component` in Spring Boot, as shown in the following examples.
 
 ==== Quarkus
 
@@ -799,6 +799,7 @@ public class CustomUserTaskLifeCycle implements UserTaskLifeCycle {
                 .filter(t -> t.source().equals(userTaskInstance.getStatus()) && t.id().equals(transitionToken.transitionId()))
                 .findFirst()
                 .orElseThrow(() -> new UserTaskTransitionException("Invalid transition from " + userTaskInstance.getStatus()));
+        // Executes the transition logic and returns the next chained transition token or Optional.empty() when finished
         return transition.executor().execute(userTaskInstance, transitionToken, identity);
     }
 
@@ -807,6 +808,7 @@ public class CustomUserTaskLifeCycle implements UserTaskLifeCycle {
         Optional<String> user = assignmentStrategy.computeAssignment(ut, id);
 
         if (user.isPresent()) {
+            // This is for transition chaining. If a user is present, the claim transition is invoked automatically
             return Optional.of(newTransitionToken("claim", ut, Map.of("user", user.get())));
         }
         return Optional.empty();
@@ -934,6 +936,7 @@ public class CustomUserTaskLifeCycle implements UserTaskLifeCycle {
                 .filter(t -> t.source().equals(userTaskInstance.getStatus()) && t.id().equals(transitionToken.transitionId()))
                 .findFirst()
                 .orElseThrow(() -> new UserTaskTransitionException("Invalid transition from " + userTaskInstance.getStatus()));
+        // Executes the transition logic and returns the next chained transition token or Optional.empty() when finished
         return transition.executor().execute(userTaskInstance, transitionToken, identity);
     }
 
@@ -942,6 +945,7 @@ public class CustomUserTaskLifeCycle implements UserTaskLifeCycle {
         Optional<String> user = assignmentStrategy.computeAssignment(ut, id);
 
         if (user.isPresent()) {
+            // This is for transition chaining. If a user is present, the claim transition is invoked automatically
             return Optional.of(newTransitionToken("claim", ut, Map.of("user", user.get())));
         }
         return Optional.empty();
@@ -982,20 +986,18 @@ public class CustomUserTaskLifeCycle implements UserTaskLifeCycle {
 }
 ----
 
----
-
 [#business-calendar]
 == Business Calendar
 
-The Business Calendar extension point provides business-aware time calculations for timers, deadlines, and Service Level Agreements. Unlike standard chronological timers that count continuously, a Business Calendar calculates elapsed durations and future target timestamps by excluding non-working hours, weekends, shift rotations, and organizational holidays. Custom implementations can incorporate external calendar databases, corporate holiday APIs, or regional timezone configurations.
+The Business Calendar extension point computes business-day durations and dynamic timer expiration timestamps. Unlike standard chronological timers that count continuously, a Business Calendar excludes non-working hours, weekends, shift rotations, and corporate holidays when it calculates durations and target timestamps.
 
-You implement a custom business calendar by implementing the `org.kie.kogito.calendar.BusinessCalendar` interface. Register your implementation by setting the `kogito.processes.businessCalendar` property to the fully qualified class name in `src/main/resources/application.properties`.
+You implement a custom business calendar by implementing the `org.kie.kogito.calendar.BusinessCalendar` interface. Register your implementation in both Quarkus and Spring Boot by setting the `kogito.processes.businessCalendar` property to the fully qualified class name in `src/main/resources/application.properties`.
 
 A reference implementation example is available in the `process-business-calendar` sample application. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
 
-For more information about configuring business calendars, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#business-calendars[Extending the Workflow Engine -> Using Business Calendars].
+For more information about configuring business calendars, see xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#business-calendars[Using Business Calendars].
 
-For more information about migrating business calendars from earlier versions, see xref:../04-upgrading/upgrading-80x-current/05-00-upgrading-projects/05-07-upgrading-business-calendar.adoc[Upgrading Business Calendar].
+For more information about migrating business calendars from earlier versions, see xref:../04-upgrading/upgrading-80x-current/05-00-upgrading-projects/05-07-upgrading-business-calendar.adoc[Upgrading business calendar].
 
 === Contract reference
 
@@ -1012,9 +1014,9 @@ Implement `org.kie.kogito.calendar.BusinessCalendar`. The engine invokes these m
 |Return a `long` value representing the duration in milliseconds from the current timestamp until the target business date and time.
 
 |`calculateBusinessTimeAsDate(timeExpression)`
-|The engine invokes this method when it requires the absolute target date timestamp for a business deadline.
-|The method receives the same `timeExpression` format as `calculateBusinessTimeAsDuration`.
-|Return a `java.util.Date` representing the target timestamp within valid working hours.
+|The engine invokes this method when it requires the absolute target `Date` timestamp for a business deadline.
+|The `timeExpression` parameter provides the raw time expression from the BPMN element, such as `"2h"`, `"3d"`, or `"R3/PT1H"`.
+|Return a `java.util.Date` representing the first future timestamp within valid working hours.
 |===
 
 === Calendar implementation
@@ -1033,45 +1035,42 @@ public class CustomCalendar implements BusinessCalendar {
 
     @Override
     public long calculateBusinessTimeAsDuration(String timeExpression) {
-        // Parse timeExpression and calculate duration in ms excluding non-working hours and holidays
-        long businessTimeInMilliSeconds = 1000L;
+        // Parse timeExpression (for example, "5d", "8h", or "R3/PT1H") and calculate duration in ms
+        // excluding non-working hours and holidays.
+        long businessTimeInMilliSeconds = ...
         return businessTimeInMilliSeconds;
     }
 
     @Override
     public Date calculateBusinessTimeAsDate(String timeExpression) {
-        // Calculate target timestamp taking shift schedules and holidays into account
-        Date targetDate = new Date();
-        return targetDate;
+        // Calculate target timestamp taking shift calendars into account
+        Date date = ...
+        return date;
     }
 }
 ----
 
 === Registration in application properties
 
-Register your custom calendar implementation in `src/main/resources/application.properties` by specifying the fully-qualified class name:
+Register your custom calendar implementation in both Quarkus and Spring Boot by specifying the fully qualified class name in `src/main/resources/application.properties`:
 
 [source,properties]
 ----
 kogito.processes.businessCalendar=org.kie.kogito.calendar.custom.CustomCalendar
 ----
 
----
-
 [#event-publisher]
 == Custom Event Publisher
 
-A Custom Event Publisher exports workflow and user task execution events directly to enterprise search platforms, data stores, or message brokers, such as Elasticsearch, OpenSearch, Splunk, Apache Kafka, or relational audit tables, without requiring the standalone Data-Index service. At each Unit of Work transaction commit boundary, the engine collects all emitted domain events and passes them in batch or individually to registered publishers, enabling streaming analytics, operational monitoring, and centralized audit logging.
+A Custom Event Publisher exports engine execution events directly to enterprise logging and data stores, such as Elasticsearch, OpenSearch, Splunk, or Kafka, without relying on the separate Data-Index service. At the end of every Unit of Work (transaction commit), the engine gathers all generated data events and publishes them.
 
-You implement a custom publisher by implementing the `org.kie.kogito.event.EventPublisher` interface. In Quarkus applications, annotate the class with `@ApplicationScoped`. In Spring Boot applications, annotate the class with `@Component`.
-
-Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example Business Service projects].
+Reference implementation examples are available in the `process-event-listeners-quarkus` and `process-event-listeners-springboot` sample applications. For more information about the sample projects, see xref:../05-getting-started/examples.adoc[Example _Business Service_ projects].
 
 For more information about event handling in workflows, see xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events].
 
-For more information about the Data-Index GraphQL service, see xref:../08-developing-stateful-workflows/data-index-graphql-api.adoc[Data-Index GraphQL API].
+For more information about the Data-Index GraphQL service, see xref:../08-developing-stateful-workflows/data-index-graphql-api.adoc[The Data-Index GraphQL API].
 
-For more information about the Data-Audit API, see xref:../08-developing-stateful-workflows/data-audit-api.adoc[Data-Audit API].
+For more information about the Data-Audit API, see xref:../08-developing-stateful-workflows/data-audit-api.adoc[The Data-Audit API].
 
 === Contract reference
 
@@ -1100,21 +1099,19 @@ Inspect the concrete type of `DataEvent` to extract typed event data:
 [source,java]
 ----
 if (event instanceof ProcessInstanceStateDataEvent e) {
-    // Process instance started, completed, or aborted
-    String processId = e.getData().getProcessId();
+    // Process started or completed
 } else if (event instanceof ProcessInstanceNodeDataEvent e) {
-    // Node triggered or left
-    String nodeName = e.getData().getNodeName();
+    // Node entered or left
 } else if (event instanceof ProcessInstanceVariableDataEvent e) {
-    // Process variable updated
-    String varName = e.getData().getVariableName();
+    // Variable changed
 } else if (event instanceof UserTaskInstanceStateDataEvent e) {
-    // User task lifecycle status changed
-    String taskName = e.getData().getUserTaskDefinition();
+    // Task state changed
 }
 ----
 
 === Framework implementations
+
+To register a Custom Event Publisher with the engine, implement `EventPublisher` and annotate your class with `@ApplicationScoped` in Quarkus or `@Component` in Spring Boot, as shown in the following examples.
 
 ==== Quarkus
 
