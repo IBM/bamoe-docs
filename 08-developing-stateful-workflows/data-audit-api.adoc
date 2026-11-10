@@ -51,4 +51,21 @@ curl -H "Content-Type: application/json" -H "Accept: application/json" -s -X POS
 }'|jq
 ----
 
+== Example 3: Querying recorded Service Task input and output data
+
+Starting with {PRODUCT_SHORT} 9.7, a _Business Service_ can record the input and output data values of BPMN Service Tasks. The recorded values are stored in the Data-Audit table `process_instance_node_log` in the `input_args` and `output_args` columns.
+
+You can query the recorded data using the `GetAllProcessInstancesNodeByProcessInstanceId` query. Replace `<your-process-instance-id>` with the ID of your Process Instance:
+
+[source,bash]
+----
+curl -X POST http://localhost:8080/data-audit/q \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "query { GetAllProcessInstancesNodeByProcessInstanceId(processInstanceId: \"<your-process-instance-id>\") { nodeName eventType inputArgs outputArgs } }"
+  }'
+----
+
+Expected result: each returned node record includes `inputArgs` and `outputArgs`.
+
 

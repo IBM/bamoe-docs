@@ -285,6 +285,96 @@ kcontext.setVariable("name", "John");
 kcontext.setVariable("fullName", firstName + " " + lastName);
 ----
 
+[#recording-service-task-io]
+== Recording input and output data for Service Tasks
+
+Starting with {PRODUCT_SHORT} 9.7, a _Business Service_ can record the input and output data of BPMN Service Tasks. When recording is enabled for a Service Task, the data is stored with the node instance and is available through the Data-Index GraphQL API, the Data-Audit GraphQL API, and the {MANAGEMENT_CONSOLE}.
+
+The feature applies to Service Tasks only. Other node types do not record input and output data. Recording is off by default (`false`), ensuring backward compatibility with existing _Business Services_.
+
+=== Configuration levels and precedence
+
+You can enable recording at three levels:
+
+Service Task level::
+With the `recordArgs` metadata attribute on the task.
+
+Process level::
+With the `recordArgs` metadata attribute on the process.
+
+Business Service level::
+With the `kogito.processes.service-tasks.record-io` property in `application.properties`.
+
+Order of precedence::
+If a setting exists at more than one level, the most specific one takes precedence:
++
+. `recordArgs` on the Service Task (highest precedence)
+. `recordArgs` on the Process
+. `kogito.processes.service-tasks.record-io` in `application.properties`
+. Default: `false` (lowest precedence)
+
+If a level has no setting, {PRODUCT_SHORT} uses the next level. An explicit `recordArgs` value in the BPMN model always overrides the application property.
+
+=== Enabling recording for all Service Tasks in a Business Service
+
+To enable recording for all Service Tasks across all processes in a _Business Service_:
+
+. Open the `application.properties` file of your _Business Service_.
+. Add the following property:
++
+[source,properties]
+----
+kogito.processes.service-tasks.record-io=true
+----
+. Rebuild and restart the _Business Service_.
+
+Every Service Task in every Process of the _Business Service_ records its input and output data, unless a `recordArgs` metadata attribute in the BPMN model sets it to `false`.
+
+=== Enabling recording for all Service Tasks in one Process
+
+To enable recording for all Service Tasks in a specific Process:
+
+. Open the BPMN model of the Process.
+. Add a metadata attribute named `recordArgs` with the value `true` to the Process:
++
+[source,xml]
+----
+<bpmn2:process id="myProcess" name="My Process">
+  <bpmn2:extensionElements>
+    <drools:metaData name="recordArgs">
+      <drools:metaValue><![CDATA[true]]></drools:metaValue>
+    </drools:metaData>
+  </bpmn2:extensionElements>
+</bpmn2:process>
+----
+. Rebuild and redeploy the _Business Service_.
+
+=== Enabling or disabling recording for an individual Service Task
+
+To enable or disable recording for a single Service Task:
+
+. Open the BPMN model and select the Service Task.
+. Add a metadata attribute named `recordArgs` to the Service Task with `true` to record or `false` to disable recording:
++
+[source,xml]
+----
+<bpmn2:serviceTask id="task1" name="My Service Task">
+  <bpmn2:extensionElements>
+    <drools:metaData name="recordArgs">
+      <drools:metaValue><![CDATA[false]]></drools:metaValue>
+    </drools:metaData>
+  </bpmn2:extensionElements>
+</bpmn2:serviceTask>
+----
+. Rebuild and redeploy the _Business Service_.
+
+=== Opting out for specific processes or tasks
+
+You can enable recording globally for a _Business Service_ and opt out for specific processes or tasks:
+
+. Set `kogito.processes.service-tasks.record-io=true` in `application.properties`.
+. Add `recordArgs` with the value `false` to each Process or Service Task that must not record data.
+
 
 [#case-management]
 == Using Flexible processes for Case Management
