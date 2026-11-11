@@ -3,7 +3,17 @@ include::../../_partials/attributes.adoc[]
 :imagesdir: ../../_images
 include::../../_styles/images.adoc[]
 
-The {ADM_TOOL} Tech Preview enables you to migrate active Process Instances from {PRODUCT_SHORT} v8 to v9. This tool automates the migration process, ensuring that your running business processes can be seamlessly transferred to the new platform version.
+The {ADM_TOOL} Technology Preview enables you to migrate active Process Instances from {PRODUCT_SHORT} v8 to v9. It automates the migration process, ensuring that your running Business Processes can be seamlessly transferred to the new platform version.
+
+The {ADM_TOOL} is distributed on request under the following terms:
+
+* This software is intended solely for testing non-production environments.  It has not been exhaustively tested by IBM and may exhibit instabilities.
+
+* This software cannot be upgraded to the GA version and you will need to do a fresh installation of the GA version when it is available.
+
+* The GA version is the only release that will be supported for production use and eligible for IBM support.
+
+* Your questions or issues with this Technology Preview should be sent to this email address and are not accepted by IBM Support: bamoe-adm-limited-access@wwpdl.vnet.ibm.com.  
 
 IMPORTANT: The current version of the {ADM_TOOL} does not support the migration of all Process Instance types. Please review the xref:_#adm-limitations[Limitations] section carefully before starting your migration.
 
@@ -39,42 +49,70 @@ Before starting the migration process, ensure you have completed the following p
 * *Backup Your Data:* Always create a backup of your v8 database before starting the migration
 
 [#adm-install]
-== Installation Instructions
+== Obtaining and installing {ADM_TOOL}
 
-The {ADM_TOOL} consists of the following parts:
+You can access and download the {ADM_TOOL} package by filling in xref:https://forms.cloud.microsoft/Pages/DesignPageV2.aspx?subpage=design&FormId=V3D2_MlQ1EqY8__KZK3Z6YmY57GFibdAmRxWr9Tl5OxUMlBSSU1RUzRPNzdFWFNDWUU1SUM4MTAxSy4u&Token=2700777dc8a74859bd82ab0dd063cef8[this form]. The package consists of the following parts:
 
-* ADM Tool Docker image to execute the migration process, published on `quay.io/bamoe/`
-* Docker Compose files (`docker-compose.yaml` and `.env.example`) to run the image
-* Maven artifacts for {PRODUCT_SHORT} 9.x target environments
+* ADM Tool Docker image and orchestration files to execute the migration process, in the `container-images` folder. 
+* Maven artifacts for {PRODUCT_SHORT} {VERSION} target environments, in the `maven-artifacts` folder.
 
 Follow this procedure to install the {ADM_TOOL}:
 
-. Download the `bamoe-${project.version}-active-data-migration-tool-docker-compose.zip` file (optional) as well the {PRODUCT_SHORT} maven repository.
-
-. Extract the example docker file (optional)
+. Extract the distribution:
 +
 [source,bash]
 ----
-unzip bamoe-${project.version}-active-data-migration-tool-docker-compose.zip
-cd bamoe-${project.version}-active-data-migration-tool-docker-compose
+unzip `bamoe-adm-tool-${project.version}.zip
+cd bamoe-adm-tool-${project-version}
 ----
-+
-The archive contains the `docker-compose.yaml` and `.env.example` files to help you getting started.
 
-. Pull the The ADM Tool Docer image from `quay.io/bamoe/`:
+. Load and verify the Docker image:
 +
 [source,bash]
 ----
-# Pull the Docker image
-docker pull quay.io/bamoe/bamoe-active-data-migration-tool:${project.version}
+# Load the Docker image
+docker load -i container-images/bamoe-adm-migration-tool-${project.version}.tar
 
-# Verify the image is available
-docker images | grep active-data-migration-tool
+# Verify the image is loaded
+docker images | grep bamoe-active-data-migration-tool
 ----
-+
-Make sure the `image` entry in `docker-compose.yaml` refers to this version.
 
-. Install Maven Artifacts, see xref:../../03-installing/development-environment.adoc#maven-repo-setup[Installing -> Dev Environment].
+. Install Maven Artifacts required for the tool, or you can deploy the artifacts to your Enterprise Maven repository using your organization's deployment process:
++
+[source, bash]
+----
+cd maven-artifacts
+
+# Install parent POMs first
+mvn install:install-file -Dfile=bamoe-adm-v9-build-parent-${project.version}.pom \
+  -DgroupId=com.ibm.bamoe -DartifactId=bamoe-adm-v9-build-parent \
+  -Dversion=${project.version} -Dpackaging=pom
+
+mvn install:install-file -Dfile=bamoe-adm-v9-addon-parent-${project.version}.pom \
+  -DgroupId=com.ibm.bamoe -DartifactId=bamoe-adm-v9-addon-parent \
+  -Dversion=${project.version} -Dpackaging=pom
+
+mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-parent-${project.version}.pom \
+  -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-quarkus-adm-parent \
+  -Dversion=${project.version} -Dpackaging=pom
+
+# Install JAR artifacts
+mvn install:install-file -Dfile=bamoe-addons-adm-common-${project.version}.jar \
+  -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-adm-common \
+  -Dversion=${project.version} -Dpackaging=jar
+
+mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-${project.version}.jar \
+  -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-quarkus-adm \
+  -Dversion=${project.version} -Dpackaging=jar
+
+mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-deployment-${project.version}.jar \
+  -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-quarkus-adm-deployment \
+  -Dversion=${project.version} -Dpackaging=jar
+
+mvn install:install-file -Dfile=bamoe-addons-spring-boot-adm-${project.version}.jar \
+  -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-spring-boot-adm \
+  -Dversion=${project.version} -Dpackaging=jar
+----
 
 . Add one of following dependencies to your v9 {PRODUCT_SHORT} _Business Service_ project `pom.xml` depending on whether you are using Quarkus or Spring Boot:
 +
@@ -149,7 +187,7 @@ public class BamoeCorsConfig {
         // Enabling all HTTP methods since BAMOE Management Console will make use of all of them for different purposes (POST, GET, PATCH, PUT, DELETE, OPTIONS)
         corsConfiguration.addAllowedMethod(CorsConfiguration.ALL);
         
-        // Path patterns where the cors configuration should be applied to. It's mandatory to include the endpoints for the different subsystems Processes, Tasks, Data-Index (graphql), Jobs...
+        // Path patterns where the Cors configuration should be applied to. It's mandatory to include the endpoints for the different subsystems Processes, Tasks, Data-Index (graphql), Jobs...
         // For Simplicity this example enables all the paths.
         source.registerCorsConfiguration("/**", corsConfiguration);
         
@@ -162,9 +200,9 @@ public class BamoeCorsConfig {
 
 The {ADM_TOOL} registers a health indicator named `bamoe-adm`, that is read before starting a migration. The migration stops if the v9 environment is not ready or does not list the indicator. No additional configuration is required.
 
-For Quarkus based projects, the indicator is listed at `/q/health/ready`, provided by the `io.quarkus:quarkus-smallrye-health` dependency that the add-on brings in.
+For Quarkus based projects, the indicator is listed at `/q/health/ready`, and provided by the `io.quarkus:quarkus-smallrye-health` dependency that the Add-on brings in.
 
-For Spring Boot based projects the indicator is listed at `/actuator/health`, provided by the `org.springframework.boot:spring-boot-starter-actuator` dependency that
+For Spring Boot based projects the indicator is listed at `/actuator/health`, and provided by the `org.springframework.boot:spring-boot-starter-actuator` dependency that
 the add-on brings in. Spring Boot returns only the overall status by default, so the add-on also sets
 `management.endpoint.health.show-components=always`.
 
@@ -197,7 +235,7 @@ In order to be able to connect to V8 and v9 components, the {ADM_TOOL} has five 
 | Optional (takes precedence over the password)
 |===
 
-Each credential can be supplied in one of three possible modes,  selected at runtime through environment variables. No image rebuild is required to switch between modes, and modes can be mixed — one credential can come from Vault while another stays in plaintext.
+Each credential can be supplied in one of three possible modes,  selected at runtime through environment variables. No image rebuild is required to switch between modes, and modes can be mixed. For example, a credential can come from Vault while another stays in plaintext.
 
 [cols="1,4,2",options="header"]
 |===
@@ -205,19 +243,19 @@ Each credential can be supplied in one of three possible modes,  selected at run
 
 | *Plaintext*
 | Value supplied directly via environment variable
-| Yes (current behavior, unchanged)
+| Yes
 
 | *Encrypted*
 | Value encrypted with AES-GCM; decryption key supplied separately
-| None (opt-in)
+| No (opt-in)
 
 | *Vault*
 | Value fetched from HashiCorp Vault at startup
-| None (opt-in)
+| No (opt-in)
 |===
 
 === Plaintext mode (default)
-Values are supplied as plain text, which is the default mode and does not require additional configuration.
+In Plaintext mode, credential values are supplied as plain text. No additional configuration is required as this is the default. 
 
 [source,properties]
 ----
@@ -230,11 +268,11 @@ V9_USERNAME=admin
 V9_PASSWORD=admin
 ----
 
-If you are upgrading from an earlier version of the ADM release Tech Preview, you do not need to change anything. Values that are not encrypted expressions, and for which no credentials provider is configured, are passed through untouched.
+// In Readme, but not useful in doc as we are considering this to be the first release of the tech preview. Consider adding for the next version - Upgrading from an earlier ADM release requires no changes: values that are not encrypted expressions, and for which no credentials provider is configured, are passed through untouched.
 
 === Encrypted mode (AES-GCM)
 
-Any credential may be replaced with an `${aes-gcm-nopadding::…}` expression. One decryption key covers all credentials.
+In Encrypted mode, the credential may be replaced with an `${aes-gcm-nopadding::…}` expression. One decryption key covers all credentials.
 
 [cols="3,1,3",options="header"]
 |===
@@ -249,7 +287,7 @@ Any credential may be replaced with an `${aes-gcm-nopadding::…}` expression. O
 | `bXlUZXN0S2V5MTIz`
 |===
 
-The `$$` prefix is required in `.env` and docker-compose files because Docker Compose performs its own variable substitution on `${…}` before the container starts. Written with a single `$`, Docker Compose consumes part of the expression and the container receives a mangled value which fails with a confusing authentication error rather than a decryption error.
+The `$$` prefix is required in `.env` and docker-compose files because Docker Compose performs its own variable substitution on `${…}` before the container starts. Written with a single `$`, Docker Compose consumes part of the expression and the container receives a mangled value which fails with a confusing authentication error rather than a decryption error. The extra `$` is not required for any other other means for passiing a variable, for example `docker run -e`, a Kubernetes Secret, or a shell export.
 
 [source,properties]
 ----
@@ -260,10 +298,7 @@ V8_DATASOURCE_PASSWORD=$${aes-gcm-nopadding::DNehPE7BS_uVNVOMOtFztedGyabgRrZhC2J
 V8_DATASOURCE_PASSWORD=${aes-gcm-nopadding::DNehPE7BS_uVNVOMOtFztedGyabgRrZhC2JqMd5SgOjC}
 ----
 
-When passing the value by other means — `docker run -e`, a Kubernetes Secret, a shell export —
-use a single `$`, since Compose is not involved.
-
-To confirm what the container actually received:
+You can confirm what the container actually received using the following commands:
 
 [source,bash]
 ----
@@ -276,8 +311,9 @@ The output should include the full `${aes-gcm-nopadding::…}` expression.
 
 === Behavior when the key is missing
 
-If an encrypted expression is present but no decryption key is supplied, ADM refuses to start:
+If an encrypted expression is present but no decryption key is supplied, ADM refuses to start with this message:
 
+[source,bash]
 ----
 Fatal error during migration: AES-GCM encrypted value detected for V8_DATASOURCE_PASSWORD
 but SMALLRYE_CONFIG_SECRET_HANDLER_AES_GCM_NOPADDING_ENCRYPTION_KEY is not set
@@ -287,7 +323,7 @@ The process exits with code 1. It does not fall back to using the expression as 
 
 === Vault mode
 
-The credential is not set at all and ADM fetches it from the HashiCorp Vault at startup.
+In Vault mode, the credential is not set at all and ADM fetches it from the HashiCorp Vault at startup.
 
 [cols="3,1,2",options="header"]
 |===
@@ -329,7 +365,7 @@ The credential is not set at all and ADM fetches it from the HashiCorp Vault at 
 Each credential has its own provider variable, so Vault can be enabled selectively. A credential
 whose provider variable is unset continues to use plaintext or encrypted mode as normal.
 
-=== Vault secret layout
+==== Vault secret layout
 
 {ADM_TOOL} reads KV v2 secrets. Each credential maps to a fixed key within the secret:
 
@@ -353,7 +389,7 @@ whose provider variable is unset continues to use plaintext or encrypted mode as
 | `v9_bearer_token`
 |===
 
-=== KV path resolution
+==== KV path resolution
 
 `VAULT_KV_PATH` is resolved against the KV v2 API as follows:
 
@@ -376,10 +412,11 @@ whose provider variable is unset continues to use plaintext or encrypted mode as
 
 A path with no mount defaults to the `secret` mount, matching the convention used by the {DATA_CLEANUP}.
 
-=== Behavior when Vault is unavailable
+==== Behavior when Vault is unavailable
 
-If Vault mode is active but Vault cannot be reached, the {ADM_TOOL} refuses to start:
+If Vault mode is active but Vault cannot be reached, the {ADM_TOOL} will not start with the following message:
 
+[source, bash]
 ----
 Fatal error during migration: Failed to connect to Vault at http://vault:8200
 ----
@@ -390,8 +427,7 @@ The process exits with code 1. Authentication failures (HTTP 401/403), missing s
 
 === Encrypting a credential
 
-Use the https://smallrye.io/smallrye-config/Main/config/secret-keys/[JBang encryptor script]
-provided by SmallRye Config.
+Use the https://smallrye.io/smallrye-config/Main/config/secret-keys/[JBang encryptor script] provided by SmallRye Config.
 
 [source,bash]
 ----
@@ -402,14 +438,13 @@ jbang https://raw.githubusercontent.com/smallrye/smallrye-config/main/documentat
 
 The script prints two lines — the ciphertext expression and the key value to use:
 
+[source, bash]
 ----
 ${aes-gcm-nopadding::DNehPE7BS_uVNVOMOtFztedGyabgRrZhC2JqMd5SgOjC}
 smallrye.config.secret-handler.aes-gcm-nopadding.encryption-key=bXlUZXN0S2V5MTIz
 ----
 
-*Use the key from the second output line, not the value you passed to `-k`.* The encryptor
-derives the actual key material from your input, so the two differ. Using the `-k` input directly
-produces a decryption failure.
+NOTE: Use the key from the second output line and not the value you passed to `-k` (which produces a decryption failure). The encryptor derives the actual key material from your input, so the two differ. 
 
 Set the environment variables from the printed values, remembering the `$$` prefix in `.env` and
 docker-compose files:
