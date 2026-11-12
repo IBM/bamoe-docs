@@ -287,6 +287,36 @@ In Encrypted mode, the credential may be replaced with an `${aes-gcm-nopadding::
 | `bXlUZXN0S2V5MTIz`
 |===
 
+Use the https://smallrye.io/smallrye-config/Main/config/secret-keys/[JBang encryptor script] provided by SmallRye Config to encrypt a credential.
+
+[source,bash]
+----
+jbang https://raw.githubusercontent.com/smallrye/smallrye-config/main/documentation/src/main/docs/config/secret-handlers/encryptor.java \
+  -s=<your-plaintext-value> \
+  -k=<your-key>
+----
+
+The script prints the two lines containing the ciphertext expression and the key value to use as shown in this example:
+
+[source, bash]
+----
+${aes-gcm-nopadding::DNehPE7BS_uVNVOMOtFztedGyabgRrZhC2JqMd5SgOjC}
+smallrye.config.secret-handler.aes-gcm-nopadding.encryption-key=bXlUZXN0S2V5MTIz
+----
+
+NOTE: Use the key from the second output line and not the value you passed to `-k` (which produces a decryption failure). The encryptor derives the actual key material from your input, so the two differ. 
+
+Set the environment variables from the printed values, remembering the `$$` prefix in `.env` and
+docker-compose files:
+
+[source,properties]
+----
+V8_DATASOURCE_PASSWORD=$${aes-gcm-nopadding::DNehPE7BS_uVNVOMOtFztedGyabgRrZhC2JqMd5SgOjC}
+SMALLRYE_CONFIG_SECRET_HANDLER_AES_GCM_NOPADDING_ENCRYPTION_KEY=bXlUZXN0S2V5MTIz
+----
+
+The same key can encrypt every credential — only one key variable is needed.
+
 The `$$` prefix is required in `.env` and docker-compose files because Docker Compose performs its own variable substitution on `${…}` before the container starts. Written with a single `$`, Docker Compose consumes part of the expression and the container receives a mangled value which fails with a confusing authentication error rather than a decryption error. The extra `$` is not required for any other other means for passiing a variable, for example `docker run -e`, a Kubernetes Secret, or a shell export.
 
 [source,properties]
@@ -308,8 +338,6 @@ docker compose -f docker-compose.yaml run --rm \
 ----
 
 The output should include the full `${aes-gcm-nopadding::…}` expression.
-
-=== Behavior when the key is missing
 
 If an encrypted expression is present but no decryption key is supplied, ADM refuses to start with this message:
 
@@ -365,9 +393,7 @@ In Vault mode, the credential is not set at all and ADM fetches it from the Hash
 Each credential has its own provider variable, so Vault can be enabled selectively. A credential
 whose provider variable is unset continues to use plaintext or encrypted mode as normal.
 
-==== Vault secret layout
-
-{ADM_TOOL} reads KV v2 secrets. Each credential maps to a fixed key within the secret:
+{ADM_TOOL} reads KV v2 secrets. Each credential maps to a fixed key within the secret as shown in the table:
 
 [cols="1,1",options="header"]
 |===
@@ -389,9 +415,7 @@ whose provider variable is unset continues to use plaintext or encrypted mode as
 | `v9_bearer_token`
 |===
 
-==== KV path resolution
-
-`VAULT_KV_PATH` is resolved against the KV v2 API as follows:
+The `VAULT_KV_PATH` environment variable is resolved against the KV v2 API as shown in the table. A path with no mount defaults to the `secret` mount, matching the convention used by the {DATA_CLEANUP}.:
 
 [cols="1,2",options="header"]
 |===
@@ -410,11 +434,7 @@ whose provider variable is unset continues to use plaintext or encrypted mode as
 | `{VAULT_URL}/v1/bamoe/data/adm`
 |===
 
-A path with no mount defaults to the `secret` mount, matching the convention used by the {DATA_CLEANUP}.
-
-==== Behavior when Vault is unavailable
-
-If Vault mode is active but Vault cannot be reached, the {ADM_TOOL} will not start with the following message:
+If Vault mode is active but Vault cannot be reached, the {ADM_TOOL} fails to start with the following message:
 
 [source, bash]
 ----
@@ -425,42 +445,12 @@ The process exits with code 1. Authentication failures (HTTP 401/403), missing s
 (HTTP 404) and missing keys are each reported with a specific message and also exit with code 1. The
 {ADM_TOOL} never falls back to a connection without a password.
 
-=== Encrypting a credential
+==== Seeding Vault for local evaluation
 
-Use the https://smallrye.io/smallrye-config/Main/config/secret-keys/[JBang encryptor script] provided by SmallRye Config.
+You can seed a Vault with credential values before starting {ADM_TOOL} for a local evaluation. Vault in Dev mode keeps everything in memory and is unsealed with a known root token. It should never be used in a Production environment. Follow this procedure:
 
-[source,bash]
-----
-jbang https://raw.githubusercontent.com/smallrye/smallrye-config/main/documentation/src/main/docs/config/secret-handlers/encryptor.java \
-  -s=<your-plaintext-value> \
-  -k=<your-key>
-----
-
-The script prints two lines — the ciphertext expression and the key value to use:
-
-[source, bash]
-----
-${aes-gcm-nopadding::DNehPE7BS_uVNVOMOtFztedGyabgRrZhC2JqMd5SgOjC}
-smallrye.config.secret-handler.aes-gcm-nopadding.encryption-key=bXlUZXN0S2V5MTIz
-----
-
-NOTE: Use the key from the second output line and not the value you passed to `-k` (which produces a decryption failure). The encryptor derives the actual key material from your input, so the two differ. 
-
-Set the environment variables from the printed values, remembering the `$$` prefix in `.env` and
-docker-compose files:
-
-[source,properties]
-----
-V8_DATASOURCE_PASSWORD=$${aes-gcm-nopadding::DNehPE7BS_uVNVOMOtFztedGyabgRrZhC2JqMd5SgOjC}
-SMALLRYE_CONFIG_SECRET_HANDLER_AES_GCM_NOPADDING_ENCRYPTION_KEY=bXlUZXN0S2V5MTIz
-----
-
-The same key can encrypt every credential — only one key variable is needed.
-
-=== Seeding Vault for local evaluation
-
-Start a Vault dev server:
-
+. Start a Vault dev server:
++
 [source,bash]
 ----
 docker run -d --name vault-dev \
@@ -470,8 +460,8 @@ docker run -d --name vault-dev \
   hashicorp/vault:latest
 ----
 
-Seed the credentials:
-
+. Seed the credentials:
++
 [source,bash]
 ----
 docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN=myroot vault-dev \
@@ -483,23 +473,19 @@ docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN=myroot vault-dev 
     v9_bearer_token='<token>'
 ----
 
-Verify:
-
+. Verify by reading values back:
++
 [source,bash]
 ----
 docker exec -e VAULT_ADDR=http://127.0.0.1:8200 -e VAULT_TOKEN=myroot vault-dev \
   vault kv get secret/db
 ----
 
-Vault in dev mode keeps everything in memory and is unsealed with a known root token. It is
-for local evaluation only, never for production.
-
 === Security notes
 
-* Credential values are never written to the ADM logs in any mode. Only the resolution mode is
-logged, at DEBUG level.
+* Credential values are never written to the ADM logs in any mode. Only the resolution mode is logged, at DEBUG level.
 * The Vault token is never included in error messages, including authentication failures.
-* The ciphertext expression is safe to store in version-controlled configuration — it is
+* The ciphertext expression is safe to store in version-controlled configuration because it is
 meaningless without the decryption key. The key must be stored separately.
 * Key rotation is manual: re-encrypt the affected values with the new key and update both the
 ciphertext and key variables together.
@@ -779,7 +765,7 @@ Three modes are available — choose the one that fits your situation:
 
 [cols="1,2,3",options="header"]
 |===
-| Mode | Configuration | Subprocess behaviour
+| Mode | Configuration | Subprocess behavior
 
 | *Whole deployment*
 | Neither `V8_PROCESS_ID` nor `V8_PROCESS_INSTANCE_IDS` set
