@@ -35,6 +35,65 @@ To connect to a Git provider account in {CANVAS},
 
 NOTE: For GitHub, GitHub Enterprise Server and GitLab, use a Personal Access Token. For Bitbucket Data Center, use Username and Personal Access Token. For more information on generating Personal Access Tokens, see xref:https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens[GitHub Docs], xref:https://docs.gitlab.com/user/profile/personal_access_tokens/[GitLab Docs] and xref:https://confluence.atlassian.com/bitbucketserver/http-access-tokens-939515499.html[Bitbucket Support].
 
+
+=== Connecting to a repository with Git signing enabled
+Many organizations protect a repository by requiring every commit in it to be signed. A signed commit also gives a reviewer proof that the change came from the author named on it, rather than from anyone holding an access token for that Git account. If {CANVAS} has been configured to connect to your Git repository with `commitSigningEnabled` you will need to configure a signing key as described in the following procedure:
+
+NOTE: GnuPG must be installed to create a key. If you already have a PGP key that you use for signing commits elsewhere, proceed to step 3 and use that key.
+
+. Create a key pair. Enter the email address of your Git account when GnuPG requests one, because your Git provider matches the signature to your Git account by email.
++
+[source,console]
+----
+gpg --full-generate-key
+----
+
+. Find your key ID and use it in place of `<KEY_ID>` in the commands below.
++
+[source,console]
+----
+gpg --list-secret-keys --keyid-format=long
+----
++
+Look for a line such as `sec ed25519/A1B2C3D4E5F60789`. Your key ID is only the part after the slash, which in this example is `A1B2C3D4E5F60789`. 
+
+. Export your private key. Either print it to the terminal so that you can copy it:
++
+[source, console]
+----
+gpg --armor --export-secret-keys <KEY_ID>
+----
++
+Or write it to a file, so that you can upload the file instead:
+[source, console]
+----
+gpg --armor --output myprivatekey.asc --export-secret-keys <KEY_ID>
+----
+
+. In Canvas, open the accounts page and connect your Git account. Paste your access token as usual, then choose **Set up commit signing**.
+
+. Paste the private key from step 3 into the signing key text field, or select **Upload key file** and choose the file you saved. The commands from steps 1 to 3 are also available within Canvas, under **How do I create a signing key?**
+
+. Review the key details that Canvas displays: the key ID, the identities and the expiry date. If your key has a passphrase, a passphrase field appears. Enter the passphrase, and select **Remember on this device** if you do not want to enter it again in later sessions.
++
+Canvas displays a warning at this point if any property of the key prevents your Git provider from marking your commits as "Verified".
+
+. Copy your public key using the copy button, then upload it to your Git provider. Canvas provides a direct link to the signing keys page of your Git provider.
++
+To export the public key from a terminal instead, use either of these commands:
++
+[source, console]
+----
+gpg --armor --export <KEY_ID>
+// or
+gpg --armor --output mypublickey.asc --export <KEY_ID>
+----
+
+. Select **Save**. Canvas signs every commit it creates on this Git account from this point onward.
+
+. In a later browser session, the first commit that requires your key opens a modal asking for your passphrase. This occurs once per session, and does not occur if you selected **Remember on this device** or your key has no passphrase.
+
+
 == Connecting to Cloud Providers
 
 {CANVAS} supports deployment to Kubernetes and OpenShift environments through cloud provider connections. this integration enables you deploy and test your BPMN and DMN models. The available cloud providers are Kubernetes (Kind), Kubernetes (Minikube), Kubernetes (Cloud), and OpenShift.
