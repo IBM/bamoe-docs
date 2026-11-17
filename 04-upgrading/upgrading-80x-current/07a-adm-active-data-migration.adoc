@@ -206,6 +206,7 @@ For Spring Boot based projects the indicator is listed at `/actuator/health`, an
 the add-on brings in. Spring Boot returns only the overall status by default, so the add-on also sets
 `management.endpoint.health.show-components=always`.
 
+[#credential-modes]
 == Configuring credential modes
 
 In order to be able to connect to V8 and v9 components, the {ADM_TOOL} has five credentials that can be configured with different modes because they are resolved independently:
@@ -218,21 +219,21 @@ In order to be able to connect to V8 and v9 components, the {ADM_TOOL} has five 
 | v8 database
 | Mandatory
 
-| `V8_KIE_SERVER_PASSWORD`
+| `V8_KIE_SERVER_PASSWORD` (with `V8_KIE_SERVER_USERNAME`)
 | v8 KIE Server
 | Mandatory (unless a bearer token is supplied)
 
 | `V8_KIE_SERVER_BEARER_TOKEN`
 | v8 KIE Server
-| Optional (takes precedence over the password)
+| Optional (takes precedence over `V8_KIE_SERVER_USERNAME`/`V8_KIE_SERVER_PASSWORD`)
 
-| `V9_PASSWORD`
+| `V9_PASSWORD` (with `V9_USERNAME`)
 | v9 application
 | Mandatory (unless a bearer token is supplied)
 
 | `V9_BEARER_TOKEN`
 | v9 application
-| Optional (takes precedence over the password)
+| Optional (takes precedence over `V9_USERNAME`/`V9_PASSWORD`)
 |===
 
 Each credential can be supplied in one of three possible modes,  selected at runtime through environment variables. No image rebuild is required to switch between modes, and modes can be mixed. For example, a credential can come from Vault while another stays in plaintext.
@@ -490,8 +491,630 @@ meaningless without the decryption key. The key must be stored separately.
 * Key rotation is manual: re-encrypt the affected values with the new key and update both the
 ciphertext and key variables together.
 
+
+
+=== Selecting Process Instances for migration
+
+There are three different modes to select the Process Instances to be migrated. Choose the mode that is best adapted to your situation from the list in the following table:
+
+[cols="1,2,3",options="header"]
+|===
+| Mode | Configuration | Subprocess behavior
+
+| Whole deployment
+| Neither `V8_PROCESS_ID` nor `V8_PROCESS_INSTANCE_IDS` set
+| ✅ All instances included automatically — subprocesses cannot be missed
+
+| By Process Definition
+| `V8_PROCESS_ID=<id>`
+| Only instances of the specified Process Definition are selected — subprocesses with a different definition ID are excluded unless `V8_MIGRATE_SUBPROCESSES=true`, see xref:#subprocess-rules[Subprocess migration rules] for more information. 
+
+| By explicit IDs
+| `V8_PROCESS_INSTANCE_IDS=1,2,3`
+| ✅ IDs from any Process Definition can be mixed — list all parent and subprocess IDs manually, or combine with `V8_MIGRATE_SUBPROCESSES=true` for automatic discovery, see xref:#subprocess-rules[Subprocess migration rules] for more information. 
+
+|===
+
+The migration tool targets active Process Instances. Completed or aborted subprocess instances that are children of an active parent are also migrated automatically as part of their parent's migration.
+
+Process Instances in the following states cannot be migrated when they appear as top-level (standalone) instances with no active parent:
+
+* Aborted
+* Completed
+* Stopped
+* Canceled
+
+[NOTE]
+====
+For `COMPLETED` or `ABORTED` subprocesses:
+* Their `start` and `end` dates cannot be preserved in v9 due to a KIE API limitation
+* The v9 KIE API automatically sets `end` date to the migration execution time when the state is set to `COMPLETED` or `ABORTED`
+* The original v8 `end` date is stored in the migration report (field `v8EndDate`) for audit purposes
+====
+
+[#subprocess-rules]
+=== Subprocess migration rules
+
+The {ADM_TOOL} validates that every subprocess chain is complete — all parent and subprocess instances must be migrated together in a single run. Migrating instances in separate runs or omitting members of a chain is not supported.
+
+*Example:* If instance `1` has subprocess `2`, and subprocess `2` has subprocess `3`:
+
+* *Valid:* Migrate `1`, `2`, and `3` together
+* *Invalid:* Migrate only `1` and `3` (subprocess `2` is missing)
+* *Invalid:* Migrate `1` in one run and `2`, `3` in another run
+
+*Completed subprocesses* that are children of an active parent instance are *always migrated automatically*, regardless of any configuration. This is different from top-level completed instances (with no active parent) which are never migrated.
+
+*Automatic subprocess discovery:* A parent process and all its subprocess instances must always be migrated together — migrating one without the other is not a valid operation, as they form a single unit of running state. Set `V8_MIGRATE_SUBPROCESSES=true` to have the tool automatically discover and include all related subprocess and parent instances, so you never need to track them manually.
+
+*Verifying before committing:* Set `V8_DRY_RUN=true` to simulate the full migration without writing anything to v9 or aborting any v8 instances. Results appear in the console log only. No report files are written, so re-running after a dry run produces no false `ALREADY_MIGRATED` results.
+
+=== BPMN Compatibility Check
+
+Before migrating each Process Instance, the {ADM_TOOL} automatically compares the v8 and v9 BPMN Process Definitions to detect incompatibilities. The BPMN compatibility checks the following:
+
+Process variables:: variable names and types are compared between v8 and v9. By default (strict mode), incompatible type changes block the migration. See `V8_LENIENT_VARIABLES_MIGRATION` below.
+
+Process nodes:: Node count is compared between v9 and v8 as a sanity check.
+
+Node properties:: Specific node configurations are validated for v9 compatibility (currently callActivity/subprocess nodes).
+
+The following list shows common warnings that the tool may output:
+
+* List type changes from non-generic (`java.util.List`) to generic (`java.util.List<String>`) - Expected and safe
+* Variable type refinements that are compatible.
+
+The following list contains BPMN compatibility problems that will block the migration:
+
+* Critical structural differences in the Process Definition
+* Incompatible variable type changes (only in strict mode, see xref:#lenient-var[Lenient variable migration mode]).
+* Missing nodes or variables required by the process instance
+
+NOTE: If `errorCount > 0`, the migration will not proceed for that instance, and the status will be `FAILED_BPMN_COMPATIBILITY`.
+
+[#lenient-var]
+==== Lenient variable migration mode 
+
+By default, migration is *strict* which means that if a process variable's type in v8 is incompatible with its type in v9 (e.g. `Integer` changed to `String`), the instance is blocked from migrating.
+
+Setting `V8_LENIENT_VARIABLES_MIGRATION=true` downgrades type-incompatibility errors to warnings, and the BPMN compatibility check no longer blocks migration. Use this only when you are confident the type mismatch is safe at runtime. Otherwise, migration may fail at a later phase. For example, if a `String` variable holding `"John"` is mapped to a `Boolean` variable in v9, migration proceeds but fails at runtime when the value is assigned.
+
+NOTE: Lenient mode does *not* downgrade errors for unsupported data types such as `BigDecimal` or `BigInteger`. Those remain blocking errors regardless of this setting.
+
+== Executing the migration
+
+Verify all xref:#adm-prerequisites[Prerequisites] and complete the xref:#adm-install[Installation Instructions]  before proceeding.
+
+The migration tool supports two approaches for accessing your v8 KJAR and custom libraries:
+
+=== Approach 1: Classpath (Local Filesystem)
+
+Use this approach when the KJAR and any custom libraries (e.g., data objects, utilities) are available as JAR files on your local machine.
+
+*Steps:*
+
+. Change into the extracted distribution directory:
++
+[source,bash]
+----
+cd bamoe-${project.version}-active-data-migration-tool-docker-compose
+----
+
+. Create a configuration file from the template:
++
+[source,bash]
+----
+cp .env.example .env
+----
+
+. Edit the `.env` file and configure all required parameters (see xref:#adm-config-params[Configuration Parameters])
+
+. Create the required directories:
++
+[source,bash]
+----
+mkdir -p classpath/lib classpath/config output
+----
+
+. Provide required assets for migration:
++
+[source,bash]
+----
+# Copy your v8 KJAR to classpath/lib
+cp /path/to/your-kjar.jar classpath/lib/
+
+# Copy additional JARs (JDBC drivers, custom libraries, etc.) to classpath/lib
+# All JAR files in this directory will be added to the classpath
+cp /path/to/postgresql-42.7.3.jar classpath/lib/
+cp /path/to/custom-library.jar classpath/lib/
+----
++
+*Why this works:* The `docker-compose.yaml` mounts these directories into the container:
++
+[source,yaml]
+----
+volumes:
+  # Mount local config directory (optional - can use env vars instead)
+  # Can include settings.xml
+  - ./classpath/config:/home/bamoe/config:ro
+  # Mount output directory to persist reports
+  - ./output:/home/bamoe/output:rw
+  # Mount lib directory for additional JARs (JDBC drivers, custom libraries, etc.)
+  # All JAR files in this directory will be added to the classpath
+  - ./classpath/lib:/home/bamoe/lib:ro
+----
+
+. Run the migration:
++
+[source,bash]
+----
+docker compose -f docker-compose.yaml up
+----
+
+. Check results in the `output/` directory and verify through log messages and report files.
+
+=== Approach 2: Maven Repository
+
+Use this approach when the KJAR and any custom libraries (e.g., data objects, utilities) are available in a Maven repository.
+
+*Steps:*
+
+. Change into the extracted distribution directory:
++
+[source,bash]
+----
+cd bamoe-${project.version}-active-data-migration-tool-docker-compose
+----
+
+. Create a configuration file from the template:
++
+[source,bash]
+----
+cp .env.example .env
+----
+
+. Edit the `.env` file and configure all required parameters (see xref:#adm-config-params[Configuration Parameters])
+
+. Create the required directories:
++
+[source,bash]
+----
+mkdir -p classpath/lib classpath/config output
+----
+
+. Provide required assets for migration:
++
+[source,bash]
+----
+# Copy JDBC driver to classpath/lib
+cp /path/to/postgresql-42.7.3.jar classpath/lib/
+
+# Copy Maven settings.xml to classpath/config
+# The KJAR and custom libraries will be resolved from the Maven repository
+cp /path/to/settings.xml classpath/config/
+----
++
+The `docker-compose.yaml` mounts these directories into the container:
++
+[source,yaml]
+----
+volumes:
+  # Mount local config directory (optional - can use env vars instead)
+  # Can include settings.xml
+  - ./classpath/config:/home/bamoe/config:ro
+  # Mount output directory to persist reports
+  - ./output:/home/bamoe/output:rw
+  # Mount lib directory for additional JARs (JDBC drivers, custom libraries, etc.)
+  # All JAR files in this directory will be added to the classpath
+  - ./classpath/lib:/home/bamoe/lib:ro
+----
+
+. Run the migration:
++
+[source,bash]
+----
+docker compose -f docker-compose.yaml up
+----
+
+. Check results in the `output/` directory and verify through log messages and report files.
+
+== Verifying migration results
+
+Each successfully migrated v9 Process Instance will contain a process variable named `v8ProcessInstanceId` that references the original v8 instance ID. This ensures that v9 services, custom dashboards, or user tasks can look up and reference the original v8 source ID directly within the v9 runtime environment.
+
+Followning a successful migration you will find a summary of log message in your terminal output, like the following:
+
+[source,bash]
+----
+bamoe-active-data-migration-tool  | 10:24:15.609 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator - Process instance 23 successfully migrated to 4dba3724-5a79-4195-9687-c950f761c8cd
+bamoe-active-data-migration-tool  | 10:24:15.652 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator - Migration of 1 Process Instances completed in 0 minute(s) 10 second(s)
+bamoe-active-data-migration-tool  | 10:24:15.653 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator - Migration Summary:
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   Total Process Instances: 1
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   SUCCESS: 1
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   ALREADY_MIGRATED: 0
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   FAILED_BPMN_COMPATIBILITY: 0
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   FAILED_V8_INSTANCE_PRECONDITION: 0
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   FAILED_V8_EXPORT: 0
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   FAILED_V9_IMPORT: 0
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   WARNINGS: 0
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   ERRORS: 0
+bamoe-active-data-migration-tool  | 10:24:15.654 [main] DEBUG c.i.b.a.v.m.AdmMigrationOrchestrator - Closing v8 runtime manager
+----
+
+If you don't see this summary, the following list shows the reasons:
+
+* Configuration validation likely failed
+* Verify all mandatory environment variables are set correctly
+* Ensure all systems listed in xref:_what_you_need_before_migration[Prerequisites] are running and accessible
+* Look for `v9 environment is not accessible` in the log, the migration stops before anything is migrated when the
+v9 environment is not reachable, not ready, or does not have the ADM addon installed
+
+[#migration-report]
+=== Process Instance migration reports
+
+The tool generates a JSON report file for each Process Instance in the `output/` directory, named with the following syntax: `migration-report-[V8_PROCESS_INSTANCE_ID]-[TIMESTAMP].json`. For example:
+
+`migration-report-65-20260324_075631_938.json`
+
+The report file is structured as shown below:
+
+[source,json]
+----
+{
+  "v8ProcessInstanceId": 23,
+  "processId": "variables_support",
+  "v9ProcessInstanceId": "4dba3724-5a79-4195-9687-c950f761c8cd",
+  "errorMessage": null,
+  "status": "SUCCESS",
+  "v8EndDate": "2026-06-20T10:30:45.123Z",
+  "bpmnComparisonResult": {
+    "v8ProcessId": "variables_support",
+    "v9ProcessId": "variables_support",
+    "issues": [
+      {
+        "severity": "ERROR",
+        "message": "Variable 'strListVariable' type changed: v8='java.util.List', v9='java.util.List<String>'",
+        "location": "Process Variables"
+      }
+    ],
+    "errorCount": 1,
+    "warningCount": 0,
+    "infoCount": 0
+  }
+}
+----
+
+*JSON report file structure*:
+
+[cols="1,3",options="header"]
+|===
+| Field | Description
+
+| `v8ProcessInstanceId`
+| Original v8 process instance ID
+
+| `processId`
+| Process definition ID
+
+| `v9ProcessInstanceId`
+| New v9 process instance ID (null if migration failed)
+
+| `errorMessage`
+| Error details (null if successful)
+
+| `status`
+| Migration status (see below)
+
+| `v8EndDate`
+| Original v8 endDate for completed/aborted subprocess instances (null for active instances). This field preserves the original completion time since v9 KIE API sets endDate to migration execution time.
+
+| `bpmnComparisonResult`
+| BPMN compatibility check results (for more information, see following table)
+|===
+
+*Possible status values*:
+
+[cols="1,3",options="header"]
+|===
+| Status | Description
+
+| `SUCCESS`
+| Instance successfully migrated to v9
+
+| `ALREADY_MIGRATED`
+| Instance was previously migrated (detected from earlier report files)
+
+| `FAILED_BPMN_COMPATIBILITY`
+| BPMN definitions from v8 and v9 are incompatible (errorCount > 0 in bpmnComparisonResult)
+
+| `FAILED_V8_EXPORT`
+| Failed to export data from v8 database
+
+| `FAILED_V8_INSTANCE_PRECONDITION`
+| Instance is in a state not supported for the migration
+
+| `FAILED_V9_IMPORT`
+| Failed to import data into v9 environment
+|===
+
+
+*BPMN comparison result fields*:
+
+[cols="1,3",options="header"]
+|===
+| Field | Description
+
+| `v8ProcessId`
+| v8 process definition ID being compared
+
+| `v9ProcessId`
+| v9 process definition ID being compared (may differ from `v8ProcessId` when `V9_PROCESS_ID_MAPPINGS` is configured)
+
+| `issues`
+| Array of detected differences between v8 and v9 BPMN definitions
+
+| `errorCount`
+| Number of ERROR severity issues (blocks migration if > 0)
+
+| `warningCount`
+| Number of WARNING severity issues (migration proceeds)
+
+| `infoCount`
+| Number of INFO severity issues (informational only)
+|===
+
+*Issue severity levels:*
+
+[cols="1,2,2",options="header"]
+|===
+| Severity | Description | Impact
+
+| `ERROR`
+| Critical incompatibility
+| Migration is blocked
+
+| `WARNING`
+| Non-critical difference
+| Migration proceeds, but review recommended
+
+| `INFO`
+| Informational difference
+| No impact on migration
+|===
+
+== Timer Migration
+
+The {ADM_TOOL} supports two sources for reading active timer data from v8:
+
+`V8_TIMER_SOURCE=KIE_SERVER` (default):: Timer data is extracted from the running v8 KIE Server via REST API. This is the default mode and requires `V8_KIE_SERVER_URL`, `V8_KIE_SERVER_USERNAME`, and `V8_KIE_SERVER_PASSWORD` to be configured.
+
+`V8_TIMER_SOURCE=EJB_DATABASE`:: Timer data is read directly from the v8 database. Use this mode when a KIE Server is not available or reachable.
+
+NOTE: *Overdue timers:* Timers that were already overdue at the time of migration will fire immediately upon creation of the v9 Process Instance. This may lead to unexpected process execution. Therefore it is recommended to disable timer execution on the v8 side before running the migration.
+
+=== EJB Database mode
+The requirements and constraints for `EJB_DATABASE` mode are:
+
+* `V8_TIMESTAMPS_TIMEZONE` is mandatory (as in all modes). Set it to the IANA timezone ID of the JBoss/WildFly server that populated the database (e.g. `Europe/Prague`, `UTC`). The v8 database stores all timestamps (EJB timer fire times, Process Instance start dates, and node/work-item creation dates) without a UTC offset; the tool uses this setting to convert all of them to correct UTC values.
+* `V8_KIE_SERVER_URL`, `V8_KIE_SERVER_USERNAME`, and `V8_KIE_SERVER_PASSWORD` must not be set.
+* `V8_ABORT_INSTANCES=true` cannot be used, because aborting v8 instances requires the KIE Server.
+
+== Aborting V8 Process Instances post migration
+
+When `V8_ABORT_INSTANCES=true`, the tool automatically aborts v8 Process Instances after successful migration (status `SUCCESS`). In order for this to happen you must configure the following URL and provide credentials:
+
+* `V8_KIE_SERVER_URL`
+* `V8_KIE_SERVER_USERNAME` and `V8_KIE_SERVER_PASSWORD`, or `V8_KIE_SERVER_BEARER_TOKEN`
+
+IMPORTANT: Aborting the v8 instance is the last step in the migration process. If the abort operation fails, the migration status will still be marked as `SUCCESS` (since the v9 instance was created successfully), but the `errorMessage` field in the report will contain details about the abort failure. If the migration fails for any Process Instance within a parent–child hierarchy, aborting is skipped for the entire hierarchy.
+
+== Preventing duplicate migration
+
+The tool checks for existing migration report files (see xref:#migration-report[Process Instance migration reports]) before processing each instance:
+
+* If a report with status `SUCCESS` or `ALREADY_MIGRATED` exists, the Process Instance is skipped
+* A new report file with status `ALREADY_MIGRATED` is created for tracking
+
+[NOTE] 
+====
+In order for the tool to read the migration report files from previous runs, it is necessary to map a folder on the local file system into the container at `/home/bamoe/output`:
+
+[source,yaml]
+----
+volumes:
+  # Mount output directory to persist reports
+  - ./output:/home/bamoe/output:rw
+----
+====
+
+[#adm-limitations]
+== Limitations
+
+IMPORTANT: This version of the {ADM_TOOL} does not support the migration of all Process Instance types. Carefully review the limitations below to determine if your Process Instances are eligible for migration.
+
+=== Process Instance requirements
+
+Your Process Instances are eligible for migration if they fit in the supported categories described in the this section. 
+
+==== Subprocess relationships
+
+The {ADM_TOOL} is not able to migrate:
+
+* Ad-hoc subprocesses
+* Event subprocesses
+* Multiple instance subprocesses
+
+The {ADM_TOOL} is able to migrate embedded subprocesses as well as reusable subprocesses with the following configuration only:
+** `Independent = false`
+** `Abort parent = true`
+** `Wait for completion = true`
+
+==== Supported variable types
+
+Process variables can use the following data types:
+
+*BPMN built-in types (fully supported for process variables):*
+
+* `Boolean` - BPMN built-in boolean type
+* `Integer` - BPMN built-in integer type
+* `Float` - BPMN built-in float type
+* `String` - BPMN built-in string type
+
+*Java types (fully supported for process variables):*
+
+* `java.lang.Integer`
+* `java.lang.Long`
+* `java.lang.Double`
+* `java.lang.Short`
+* `java.lang.String`
+* `java.util.Date`
+
+{PRODUCT_SHORT} v9 process definitions do not support Java primitive types or `java.lang.Boolean` as process variable types:
+
+* Java primitive types: `boolean`, `int`, `long`, `float`, `double`, `short`, `byte`, `char`
+* Java wrapper type: `java.lang.Boolean`
+
+If your v8 process uses these types, you must update the v9 BPMN definition to use BPMN built-in types (e.g., `Boolean` instead of `java.lang.Boolean` or `boolean`) before migration. 
+
+*Collection Types (supported with limitations):*
+
+`java.util.List` / `java.util.ArrayList` are supported for lists of:
+
+* Java wrapper types
+* Custom objects (see below)
+
+In {PRODUCT_SHORT} v9, List types must use generics (e.g., `List<String>`, `List<Integer>`)
+
+*Custom Objects (Fully Supported):*
+
+Custom serializable objects are supported. Fields within custom objects can use:
+
+* Java primitive types (boolean, int, long, float, double, short, byte, char)
+* Java wrapper types (Integer, Long, Float, Double, Short, Boolean)
+* `java.lang.String`
+* `java.util.Date`
+* `java.time.LocalDate`
+* `java.time.LocalDateTime`
+* `java.time.LocalTime`
+* `java.time.OffsetDateTime`
+* Other custom objects (nested objects)
+* Lists of the above types
+
+The restriction on primitive types only applies to process variables, and not to fields within custom objects
+
+*Not Supported:*
+
+* `java.util.Map`, `java.util.Set` and other collection types besides List
+* `java.time.ZonedDateTime`
+* `java.time.Instant`
+* `java.time.Duration`
+* `java.time.Period`
+* Enums
+* Arrays (use List instead)
+* Complex types not listed above
+
+*Known Issues:*
+
+* While `java.time.*` types (LocalDate, LocalDateTime, LocalTime, OffsetDateTime) are supported within custom objects, they are serialized as binary data and may have timezone-related issues. Verify timestamps after migration.
+* For the general timestamp timezone issue affecting migrated Process Instances, see xref:#timestamp-handling[Timestamp handling].
+
+*Special variables:*
+
+* *initiator:* In {PRODUCT_SHORT} v8, the `initiator` variable is automatically created when a process instance starts, even if it is not defined in the BPMN process definition. As a result, this variable may also appear in the migrated {PRODUCT_SHORT} v9 process instance.
+
+==== Supported active node types
+
+Process Instances can only have active nodes of these types:
+
+* *Boundary Catching Timer Event* on a *User Task*, *Reusable Subprocess* or an *Embedded Subprocess* nodes only
+* *Intermediate Catching Signal Event*
+* *Intermediate Catching Timer Event*
+* *User Task*
+* *Gateway* (join) — a converging gateway waiting for all incoming sequence flow tokens to arrive before the Process Instance can proceed.
+
+==== Timer restrictions
+
+The following lists the supported Timer Node types:
+
+* *Boundary Catching Timer Event* on a *User Task*, *Reusable Subprocess* or an *Embedded Subprocess* nodes only
+* *Intermediate Catching Timer Event*
+
+The following lists the supported Timer configuration:
+* Timer Type: Only one-time (delay) timers are supported
+* Periodic Timers: Not supported at this time
+
+The following lists the supported Timer-related features:
+
+* User Task Timers:
+** SLA (Service Level Agreement)
+* Node-Level SLAs:
+** SLA configuration on any node type
+* Process-Level Features:
+** Process Instance SLAs
+
+The following lists the unsupported Timer-related features:
+
+* User Task Timers:
+** Reassignments
+** Notifications
+* Process-Level Features:
+** Process Instance canceling timers
+
+==== User Task restrictions
+
+User Task nodes must not use:
+
+* Reassignments
+* Notifications
+* Multi-instance configuration
+
+[#timestamp-handling]
+==== Timestamp handling
+
+{PRODUCT_SHORT} v8 stores timestamps (Process Instance start times, active node and work-item creation times, EJB timer fire times) as wall-clock time in the JBoss/WildFly server's local timezone, without any UTC offset. Whereas {PRODUCT_SHORT} v9 expects and stores all timestamps in UTC.
+
+To mitigate this problem set `V8_TIMESTAMPS_TIMEZONE` to the IANA timezone ID of the v8 JBoss/WildFly server (e.g., `Europe/Prague`, `America/New_York`). The {ADM_TOOL} applies this correction uniformly to all affected timestamps (EJB timer fire times, process instance start dates, and node/work-item creation dates) before writing them to v9. When the v8 server ran in UTC, set `V8_TIMESTAMPS_TIMEZONE` to `UTC`.
+
+NOTE: `V8_TIMESTAMPS_TIMEZONE` is mandatory for all migrations.
+
+
+== Compatibility Matrix
+
+{PRODUCT_SHORT} v8 (source environment):
+
+* *Databases:* PostgreSQL, Oracle
+* *Minimum Version:* 8.0.5+
+
+{PRODUCT_SHORT} v9 (target environment):
+
+* *Databases:* All databases supported by {PRODUCT_SHORT} v9
+* *Versions:* ${project.version}
+* *Platform:* Quarkus, Spring Boot
+
+See xref:../../01-release-notes/supported-environments.adoc[Supported environments] for more information. 
+
+
+== Support and troubleshooting
+
+If you encounter issues during migration:
+
+. *Verify Configuration:* Double-check all environment variables in your `.env` file
+. *Check Prerequisites:* Ensure all required systems are running and accessible
+. *Review Limitations:* Confirm your Process Instances meet all eligibility criteria, see xref:#adm-limitations[Limitations]
+. *Examine Report Files:* Check the `output/` directory for detailed error messages, see xref:#migration-report[Process Instance migration reports]
+. *Check Logs:* Review the complete console output for error details
+. *Troubleshoot Network Issues:* As the ADM tool runs inside Docker while the v8 kie-server or the v9 environment might run outside Docker, ensure proper network connectivity. Common issues include:
+* Docker container cannot reach host services: Use `host.docker.internal` (Mac/Windows) or `172.17.0.1` (Linux) instead of `localhost`
+* Firewall rules blocking container-to-host communication
+* Incorrect port mappings in docker-compose configuration
+* DNS resolution issues between containers and external services
+
+Support tickets cannot be filed for this software.  For additional assistance send any questions or issues to this email address: 
+
+* `bamoe-adm-limited-access@wwpdl.vnet.ibm.com`
+
 [#adm-config-params]
-== Configuration Parameters
+== Configuration parameters
 
 The migration tool is configured using environment variables. Below is a comprehensive list of all available parameters.
 
@@ -502,19 +1125,19 @@ The migration tool is configured using environment variables. Below is a compreh
 5+h| V8 Database Configuration
 
 | `V8_DATASOURCE_URL`
-| *Yes*
+| Yes
 | -
 | `jdbc:postgresql://host.docker.internal:5432/mydb`
 | JDBC URL for the v8 database containing Process Instances to migrate
 
 | `V8_DATASOURCE_USERNAME`
-| *Yes*
+| Yes
 | -
 | `databaseUser`
 | Database username
 
 | `V8_DATASOURCE_PASSWORD`
-| *Yes*
+| Yes
 | -
 | `databaseUserPassword`
 | Database password
@@ -529,54 +1152,48 @@ The migration tool is configured using environment variables. Below is a compreh
 5+h| V8 KJAR Configuration
 
 | `V8_KJAR_GROUP_ID`
-| *Yes*
+| Yes
 | -
 | `com.ibm.bamoe`
 | Maven group ID of the KJAR containing process definitions
 
 | `V8_KJAR_ARTIFACT_ID`
-| *Yes*
+| Yes
 | -
 | `bamoe-adm-example-v8`
 | Maven artifact ID of the KJAR
 
 | `V8_KJAR_VERSION`
-| *Yes*
+| Yes
 | -
 | `1.0.0-SNAPSHOT`
 | Maven version of the KJAR
 
 | `V8_DEPLOYMENT_ID`
-| *Yes*
+| Yes
 | -
 | `bamoe-adm-example-v8_1.0.0-SNAPSHOT`
-| Deployment ID used on the KIE Server
+| Deployment ID used on the KIE Server to indicate the Processes Instances to be migrated for a single V8 deployment. 
 
 5+h| V8 Process Instance Selection
 
-| `V8_PROCESS_ID`
+| `V8_PROCESS_ID` * (see note)
 | No
 | -
-| `scalar_type_signal`
-| Migrate only instances of this process definition. Cannot be combined with `V8_PROCESS_INSTANCE_IDS`.  *Note:* Subprocess instances have different process definition IDs and will not be selected by this filter — use `V8_MIGRATE_SUBPROCESSES=true` to have them discovered automatically, or list their IDs explicitly via `V8_PROCESS_INSTANCE_IDS`.
+| `scalar_type_signal` 
+| Only migrate instances of this Process Definition. Cannot be combined with `V8_PROCESS_INSTANCE_IDS`.  *Note:* Subprocess instances have different Process Definition IDs and will not be selected by this filter — use `V8_MIGRATE_SUBPROCESSES=true` to have them discovered automatically, or list their IDs explicitly via `V8_PROCESS_INSTANCE_IDS`, see xref:#subprocess-rules[Subprocess migration rules] for more information. 
 
-| `V8_PROCESS_INSTANCE_IDS`
+| `V8_PROCESS_INSTANCE_IDS` * (see note)
 | No
 | -
 | `1,2,3`
-| Comma-separated list of specific instance IDs to migrate. Cannot be combined with `V8_PROCESS_ID`. IDs from different process definition IDs can be mixed freely — both parent and subprocess instance IDs can be listed together.
-
-| 
-| 
-| 
-| 
-| If none of the two variables above are provided, all active Process Instances of the configured `V8_DEPLOYMENT_ID` are migrated. This is the simplest option when Process Instances have subprocesses, as all instances are included automatically.
+| Comma-separated list of specific instance IDs to migrate. Cannot be combined with `V8_PROCESS_ID`. IDs from different Process Definition IDs can be mixed freely — both parent and subprocess instance IDs can be listed together.
 
 | `V8_MIGRATE_SUBPROCESSES`
 | No
 | `false`
 | `true` or `false`
-| When `true`, automatically discovers and adds all subprocess and parent instances to the migration set before migration starts. Expands in both directions: downward to include all subprocess instances at every depth, and upward to include any parent instances not yet in the set. Useful when migrating a subset of instances (e.g. by `V8_PROCESS_ID`) whose parent or subprocess instances have different process definition IDs.
+| When `true`, automatically discovers and adds all subprocess and parent instances to the migration set before migration starts. Expands in both directions: downward to include all subprocess instances at every depth, and upward to include any parent instances not yet in the set. Useful when migrating a subset of instances (e.g., by `V8_PROCESS_ID`) whose parent or subprocess instances have different Process Definition IDs, see xref:#subprocess-rules[Subprocess migration rules] for more information. 
 
 | `V8_DRY_RUN`
 | No
@@ -642,7 +1259,7 @@ The migration tool is configured using environment variables. Below is a compreh
 | No
 | `1000`
 | Positive integer number
-| Number of process instance IDs fetched from the v8 database in a single SQL query
+| Number of Process Instance IDs fetched from the v8 database in a single SQL query
 
 | `V8_LENIENT_VARIABLES_MIGRATION`
 | No
@@ -656,7 +1273,7 @@ The migration tool is configured using environment variables. Below is a compreh
 | *Yes*
 | -
 | `http://host.docker.internal:8080`
-| Base URL of the v9 {PRODUCT_SHORT} Business Service
+| Base URL of the v9 {PRODUCT_SHORT} _Business Service_
 
 | `V9_USERNAME`
 | No
@@ -708,7 +1325,7 @@ The migration tool is configured using environment variables. Below is a compreh
 | Conditional
 | -
 | `bXlUZXN0S2V5MTIz`
-| Decryption key. Mandatory when any credential is supplied as an AES-GCM expression. One key covers all credentials. See xref:_credential_modes[Credential Modes].
+| Decryption key. Mandatory when any credential is supplied as an AES-GCM expression. One key covers all credentials. See xref:#credential-modes[Configuring credential modes].
 
 | `V8_DATASOURCE_CREDENTIALS_PROVIDER`
 | No
@@ -756,638 +1373,7 @@ The migration tool is configured using environment variables. Below is a compreh
 | Conditional
 | -
 | `db`
-| KV v2 secret path. A path with no mount defaults to the `secret` mount. Mandatory when any credentials provider is `bamoe-vault`.
+| KV v2 secret path. A path with no mount defaults to the `secret` mount. Mandatory when one of the credential providers is `bamoe-vault`.
 |===
 
-=== Selecting Process Instances for Migration
-
-Three modes are available — choose the one that fits your situation:
-
-[cols="1,2,3",options="header"]
-|===
-| Mode | Configuration | Subprocess behavior
-
-| *Whole deployment*
-| Neither `V8_PROCESS_ID` nor `V8_PROCESS_INSTANCE_IDS` set
-| ✅ All instances included automatically — subprocesses cannot be missed
-
-| *By process definition*
-| `V8_PROCESS_ID=<id>`
-| Only instances of that definition are selected — subprocesses with a different definition ID are excluded unless `V8_MIGRATE_SUBPROCESSES=true`
-
-| *By explicit IDs*
-| `V8_PROCESS_INSTANCE_IDS=1,2,3`
-| ✅ IDs from any process definition can be mixed — list all parent and subprocess IDs manually, or combine with `V8_MIGRATE_SUBPROCESSES=true` for automatic discovery
-|===
-
-=== Subprocess Migration Rules
-
-The ADM Tool validates that every subprocess chain is complete — all parent and subprocess instances must be migrated together in a single run. Migrating instances in separate runs or omitting members of a chain is not supported.
-
-*Example:* If instance `1` has subprocess `2`, and subprocess `2` has subprocess `3`:
-
-* *Valid:* Migrate `1`, `2`, and `3` together
-* *Invalid:* Migrate only `1` and `3` (subprocess `2` is missing)
-* *Invalid:* Migrate `1` in one run and `2`, `3` in another run
-
-*Completed subprocesses* that are children of an active parent instance are *always migrated automatically*, regardless of any configuration. This is different from top-level completed instances (with no active parent) which are never migrated.
-
-*Automatic subprocess discovery:* A parent process and all its subprocess instances must always be migrated together — migrating one without the other is not a valid operation, as they form a single unit of running state. Set `V8_MIGRATE_SUBPROCESSES=true` to have the tool automatically discover and include all related subprocess and parent instances, so you never need to track them manually.
-
-*Verifying before committing:* Set `V8_DRY_RUN=true` to simulate the full migration without writing anything to v9 or aborting any v8 instances. Results appear in the console log only. No report files are written, so re-running after a dry run produces no false `ALREADY_MIGRATED` results.
-
-=== Other Notes
-
-* *Authentication:* Use either Basic authentication credentials (`V9_USERNAME`/`V9_PASSWORD`) or a Bearer token (`V9_BEARER_TOKEN`). If both are provided, the Bearer token takes precedence. The same applies to the v8 KIE Server: use either `V8_KIE_SERVER_USERNAME`/`V8_KIE_SERVER_PASSWORD` or `V8_KIE_SERVER_BEARER_TOKEN`
-* *Single Deployment:* Each migration execution processes instances from only one v8 deployment (specified by `V8_DEPLOYMENT_ID`)
-
-== How to Execute the Migration
-
-Complete the xref:#adm-install[Installation Instructions] and verify all xref:#adm-prerequisites[Prerequisites] before proceeding.
-
-The migration tool supports two approaches for accessing your v8 KJAR and custom libraries:
-
-=== Approach 1: Classpath (Local Filesystem)
-
-*Use when:* The KJAR and any custom libraries (e.g., data objects, utilities) are available as JAR files on your local machine.
-
-*Steps:*
-
-. Change into the extracted distribution directory:
-+
-[source,bash]
-----
-cd bamoe-${project.version}-active-data-migration-tool-docker-compose
-----
-
-. Create a configuration file from the template:
-+
-[source,bash]
-----
-cp .env.example .env
-----
-
-. Edit the `.env` file and configure all required parameters (see xref:#adm-config-params[Configuration Parameters])
-
-. Create the required directories:
-+
-[source,bash]
-----
-mkdir -p classpath/lib classpath/config output
-----
-
-. Provide required assets for migration:
-+
-[source,bash]
-----
-# Copy your v8 KJAR to classpath/lib
-cp /path/to/your-kjar.jar classpath/lib/
-
-# Copy additional JARs (JDBC drivers, custom libraries, etc.) to classpath/lib
-# All JAR files in this directory will be added to the classpath
-cp /path/to/postgresql-42.7.3.jar classpath/lib/
-cp /path/to/custom-library.jar classpath/lib/
-----
-+
-*Why this works:* The `docker-compose.yaml` mounts these directories into the container:
-+
-[source,yaml]
-----
-volumes:
-  # Mount local config directory (optional - can use env vars instead)
-  # Can include settings.xml
-  - ./classpath/config:/home/bamoe/config:ro
-  # Mount output directory to persist reports
-  - ./output:/home/bamoe/output:rw
-  # Mount lib directory for additional JARs (JDBC drivers, custom libraries, etc.)
-  # All JAR files in this directory will be added to the classpath
-  - ./classpath/lib:/home/bamoe/lib:ro
-----
-
-. Run the migration:
-+
-[source,bash]
-----
-docker compose -f docker-compose.yaml up
-----
-
-. Check results in the `output/` directory
-
-=== Approach 2: Maven Repository
-
-*Use when:* The KJAR and any custom libraries (e.g., data objects, utilities) are available in a Maven repository.
-
-*Steps:*
-
-. Change into the extracted distribution directory:
-+
-[source,bash]
-----
-cd bamoe-${project.version}-active-data-migration-tool-docker-compose
-----
-
-. Create a configuration file from the template:
-+
-[source,bash]
-----
-cp .env.example .env
-----
-
-. Edit the `.env` file and configure all required parameters (see xref:#adm-config-params[Configuration Parameters])
-
-. Create the required directories:
-+
-[source,bash]
-----
-mkdir -p classpath/lib classpath/config output
-----
-
-. Provide required assets for migration:
-+
-[source,bash]
-----
-# Copy JDBC driver to classpath/lib
-cp /path/to/postgresql-42.7.3.jar classpath/lib/
-
-# Copy Maven settings.xml to classpath/config
-# The KJAR and custom libraries will be resolved from the Maven repository
-cp /path/to/settings.xml classpath/config/
-----
-+
-*Why this works:* The `docker-compose.yaml` mounts these directories into the container:
-+
-[source,yaml]
-----
-volumes:
-  # Mount local config directory (optional - can use env vars instead)
-  # Can include settings.xml
-  - ./classpath/config:/home/bamoe/config:ro
-  # Mount output directory to persist reports
-  - ./output:/home/bamoe/output:rw
-  # Mount lib directory for additional JARs (JDBC drivers, custom libraries, etc.)
-  # All JAR files in this directory will be added to the classpath
-  - ./classpath/lib:/home/bamoe/lib:ro
-----
-
-. Run the migration:
-+
-[source,bash]
-----
-docker compose -f docker-compose.yaml up
-----
-
-. Check results in the `output/` directory
-
-== Verifying Migration Results
-
-After the migration completes, you can verify the results through log messages and report files.
-
-=== Understanding Migration Outcomes
-
-The migration tool targets *active* Process Instances. Completed or aborted subprocess instances that are children of an active parent are also migrated automatically as part of their parent's migration.
-
-The following states *cannot* be migrated when they appear as top-level (standalone) instances with no active parent:
-
-* Aborted
-* Completed
-* Stopped
-* Canceled
-
-*Note on `start` and `end` dates for completed/aborted subprocesses:*
-
-* Their `start` and `end` dates cannot be preserved in v9 due to a KIE API limitation
-* The v9 KIE API automatically sets `end` date to the migration execution time when the state is set to `COMPLETED` or `ABORTED`
-* The original v8 `end` date is stored in the migration report (field `v8EndDate`) for audit purposes
-* We plan to fix `start` and `end` dates for completed/aborted subprocesses via https://ibm-software.atlassian.net/browse/DBACLD-265228[DBACLD-265228]
-
-Each successfully migrated v9 process instance will contain a process variable named `v8ProcessInstanceId` that references the original v8 instance ID.
-
-=== Console Log Messages
-
-Look for the migration summary in your terminal output:
-
-[source,bash]
-----
-bamoe-active-data-migration-tool  | 10:24:15.609 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator - Process instance 23 successfully migrated to 4dba3724-5a79-4195-9687-c950f761c8cd
-bamoe-active-data-migration-tool  | 10:24:15.652 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator - Migration of 1 Process Instances completed in 0 minute(s) 10 second(s)
-bamoe-active-data-migration-tool  | 10:24:15.653 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator - Migration Summary:
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   Total Process Instances: 1
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   SUCCESS: 1
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   ALREADY_MIGRATED: 0
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   FAILED_BPMN_COMPATIBILITY: 0
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   FAILED_V8_INSTANCE_PRECONDITION: 0
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   FAILED_V8_EXPORT: 0
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   FAILED_V9_IMPORT: 0
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   WARNINGS: 0
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMigrationOrchestrator -   ERRORS: 0
-bamoe-active-data-migration-tool  | 10:24:15.654 [main] DEBUG c.i.b.a.v.m.AdmMigrationOrchestrator - Closing v8 runtime manager
-----
-
-*If you don't see this summary:*
-
-* Configuration validation likely failed
-* Verify all mandatory environment variables are set correctly
-* Ensure all systems listed in xref:_what_you_need_before_migration[Prerequisites] are running and accessible
-* Look for `v9 environment is not accessible` in the log, the migration stops before anything is migrated when the
-v9 environment is not reachable, not ready, or does not have the ADM addon installed
-
-=== Migration Report Files
-
-The tool generates a JSON report file for each process instance in the `output/` directory.
-
-*File naming format:* `migration-report-[V8_PROCESS_INSTANCE_ID]-[TIMESTAMP].json`
-
-*Example:* `migration-report-65-20260324_075631_938.json`
-
-*Report file structure:*
-
-[source,json]
-----
-{
-  "v8ProcessInstanceId": 23,
-  "processId": "variables_support",
-  "v9ProcessInstanceId": "4dba3724-5a79-4195-9687-c950f761c8cd",
-  "errorMessage": null,
-  "status": "SUCCESS",
-  "v8EndDate": "2026-06-20T10:30:45.123Z",
-  "bpmnComparisonResult": {
-    "v8ProcessId": "variables_support",
-    "v9ProcessId": "variables_support",
-    "issues": [
-      {
-        "severity": "ERROR",
-        "message": "Variable 'strListVariable' type changed: v8='java.util.List', v9='java.util.List<String>'",
-        "location": "Process Variables"
-      }
-    ],
-    "errorCount": 1,
-    "warningCount": 0,
-    "infoCount": 0
-  }
-}
-----
-
-*Field descriptions:*
-
-[cols="1,3",options="header"]
-|===
-| Field | Description
-
-| `v8ProcessInstanceId`
-| Original v8 process instance ID
-
-| `processId`
-| Process definition ID
-
-| `v9ProcessInstanceId`
-| New v9 process instance ID (null if migration failed)
-
-| `errorMessage`
-| Error details (null if successful)
-
-| `status`
-| Migration status (see below)
-
-| `v8EndDate`
-| Original v8 endDate for completed/aborted subprocess instances (null for active instances). This field preserves the original completion time since v9 KIE API sets endDate to migration execution time.
-
-| `bpmnComparisonResult`
-| BPMN compatibility check results (see below)
-|===
-
-*BPMN Comparison Result fields:*
-
-[cols="1,3",options="header"]
-|===
-| Field | Description
-
-| `v8ProcessId`
-| v8 process definition ID being compared
-
-| `v9ProcessId`
-| v9 process definition ID being compared (may differ from `v8ProcessId` when `V9_PROCESS_ID_MAPPINGS` is configured)
-
-| `issues`
-| Array of detected differences between v8 and v9 BPMN definitions
-
-| `errorCount`
-| Number of ERROR severity issues (blocks migration if > 0)
-
-| `warningCount`
-| Number of WARNING severity issues (migration proceeds)
-
-| `infoCount`
-| Number of INFO severity issues (informational only)
-|===
-
-*Issue severity levels:*
-
-[cols="1,2,2",options="header"]
-|===
-| Severity | Description | Impact
-
-| `ERROR`
-| Critical incompatibility
-| Migration is blocked
-
-| `WARNING`
-| Non-critical difference
-| Migration proceeds, but review recommended
-
-| `INFO`
-| Informational difference
-| No impact on migration
-|===
-
-*Possible status values:*
-
-[cols="1,3",options="header"]
-|===
-| Status | Description
-
-| `SUCCESS`
-| Instance successfully migrated to v9
-
-| `ALREADY_MIGRATED`
-| Instance was previously migrated (detected from earlier report files)
-
-| `FAILED_BPMN_COMPATIBILITY`
-| BPMN definitions from v8 and v9 are incompatible (errorCount > 0 in bpmnComparisonResult)
-
-| `FAILED_V8_EXPORT`
-| Failed to export data from v8 database
-
-| `FAILED_V8_INSTANCE_PRECONDITION`
-| Instance is in a state not supported for the migration
-
-| `FAILED_V9_IMPORT`
-| Failed to import data into v9 environment
-|===
-
-=== BPMN Compatibility Check
-
-Before migrating each process instance, the tool automatically compares the v8 and v9 BPMN process definitions to detect incompatibilities. This check helps prevent migration failures due to process definition changes.
-
-*What is checked:*
-
-* *Process variables*: Variable names and types are compared between v8 and v9. By default (strict mode), incompatible type changes block the migration. See `V8_LENIENT_VARIABLES_MIGRATION` below.
-* *Process nodes*: Node count is compared between v9 and v8 as a sanity check
-* *Node properties*: Specific node configurations are validated for v9 compatibility (currently callActivity/subprocess nodes)
-
-*Common warnings:*
-
-* List type changes from non-generic (`java.util.List`) to generic (`java.util.List<String>`) - Expected and safe
-* Variable type refinements that are compatible
-
-*When migration is blocked:*
-
-* Critical structural differences in the process definition
-* Incompatible variable type changes (strict mode only — see `V8_LENIENT_VARIABLES_MIGRATION`)
-* Missing nodes or variables required by the process instance
-
-NOTE: If `errorCount > 0`, the migration will not proceed for that instance, and the status will be `FAILED_BPMN_COMPATIBILITY`.
-
-*Lenient variable migration mode (`V8_LENIENT_VARIABLES_MIGRATION=true`)*
-
-By default, migration is *strict*: if a process variable's type in v8 is incompatible with its type in v9 (e.g. `Integer` changed to `String`), the instance is blocked from migrating.
-
-Setting `V8_LENIENT_VARIABLES_MIGRATION=true` *downgrades type-incompatibility errors to warnings*, so the check no longer blocks migration. Use this only when you are confident the type mismatch is safe at runtime — otherwise, migration may fail at a later phase (e.g. during posting to the v9 endpoint). For example, if a `String` variable holding `"John"` is mapped to a `Boolean` variable in v9, migration proceeds but fails at runtime when the value is assigned.
-
-NOTE: Lenient mode does *not* downgrade errors for unsupported data types such as `BigDecimal` or `BigInteger`. Those remain blocking errors regardless of this setting.
-
-=== Timer Migration
-
-The ADM Tool supports two sources for reading active timer data from v8:
-
-*`V8_TIMER_SOURCE=KIE_SERVER` (default)*
-
-Timer data is extracted from the running v8 KIE Server via REST API. This is the default mode and requires `V8_KIE_SERVER_URL`, `V8_KIE_SERVER_USERNAME`, and `V8_KIE_SERVER_PASSWORD` to be configured.
-
-*`V8_TIMER_SOURCE=EJB_DATABASE`*
-
-Timer data is read directly from the v8 database. Use this mode when a KIE Server is not available or reachable.
-
-Requirements and constraints for `EJB_DATABASE` mode:
-
-* `V8_TIMESTAMPS_TIMEZONE` is mandatory (as in all modes). Set it to the IANA timezone ID of the JBoss/WildFly server that populated the database (e.g. `Europe/Prague`, `UTC`). The v8 database stores all timestamps (EJB timer fire times, process instance start dates, and node/work-item creation dates) without a UTC offset; the tool uses this setting to convert all of them to correct UTC values.
-* `V8_KIE_SERVER_URL`, `V8_KIE_SERVER_USERNAME`, and `V8_KIE_SERVER_PASSWORD` *must not be set*.
-* `V8_ABORT_INSTANCES=true` *cannot be used*, because aborting v8 instances requires the KIE Server.
-
-NOTE: *Overdue timers:* Timers that were already overdue at the time of migration will fire immediately upon creation of the v9 process instance. This may lead to unexpected process execution. It is recommended to disable timer execution on the v8 side before running the migration (see https://ibm-software.atlassian.net/browse/DBACLD-229015[DBACLD-229015] for planned improvements to reporting).
-
-=== Aborting V8 Instances
-
-When `V8_ABORT_INSTANCES=true`, the tool automatically aborts v8 Process Instances after successful migration (status `SUCCESS`). This requires:
-
-* `V8_KIE_SERVER_URL` to be configured
-* `V8_KIE_SERVER_USERNAME` and `V8_KIE_SERVER_PASSWORD`, or `V8_KIE_SERVER_BEARER_TOKEN`, to be provided
-
-IMPORTANT: Aborting the v8 instance is the last step in the migration process. If the abort operation fails, the migration status will still be marked as `SUCCESS` (since the v9 instance was created successfully), but the `errorMessage` field in the report will contain details about the abort failure.
-Furthermore, if the migration fails for any process instance within a parent–child hierarchy, aborting is skipped for the entire hierarchy.
-
-=== Duplicate Migration Prevention
-
-The tool checks for existing migration report files before processing each instance:
-
-* If a report with status `SUCCESS` or `ALREADY_MIGRATED` exists, the instance is skipped
-* A new report file with status `ALREADY_MIGRATED` is created for tracking
-
-NOTE: In order for the tool to read the migration report files from previous runs, it is necessary to map a folder on the local file system into the container at `/home/bamoe/output`:
-
-[source,yaml]
-----
-volumes:
-  # Mount output directory to persist reports
-  - ./output:/home/bamoe/output:rw
-----
-
-[#adm-limitations]
-== Limitations
-
-IMPORTANT: This version of the {ADM_TOOL} does not support the migration of all process instance types. Carefully review the limitations below to determine if your Process Instances are eligible for migration.
-
-=== Process Instance Requirements
-
-Your Process Instances must meet ALL of the following criteria to be eligible for migration:
-
-==== 1. Subprocess Relationships
-
-The {ADM_TOOL} is not able to migrate:
-
-* Ad-hoc subprocesses
-* Event subprocesses
-* Multiple instance subprocesses
-
-On the other hand, the {ADM_TOOL} is able to migrate:
-
-* Reusable subprocesses (with the following configuration only):
-** `Independent = false`
-** `Abort parent = true`
-** `Wait for completion = true`
-* Embedded subprocesses
-
-==== 2. Supported Variable Types
-
-Process variables can use the following data types:
-
-*BPMN Built-in Types (Fully Supported for Process Variables):*
-
-* `Boolean` - BPMN built-in boolean type
-* `Integer` - BPMN built-in integer type
-* `Float` - BPMN built-in float type
-* `String` - BPMN built-in string type
-
-*Java Types (Fully Supported for Process Variables):*
-
-* `java.lang.Integer`
-* `java.lang.Long`
-* `java.lang.Double`
-* `java.lang.Short`
-* `java.lang.String`
-* `java.util.Date`
-
-*NOT Supported for Process Variables:*
-
-* Java primitive types: `boolean`, `int`, `long`, `float`, `double`, `short`, `byte`, `char`
-* Java wrapper type: `java.lang.Boolean` (use BPMN built-in `Boolean` instead)
-* *Issue:* {PRODUCT_SHORT} v9 process definitions do not support Java primitive types or `java.lang.Boolean` as process variable types
-* *Workaround:* Use BPMN built-in types (e.g., `Boolean` instead of `java.lang.Boolean` or `boolean`)
-* *Migration Impact:* If your v8 process uses these types, you must update the v9 BPMN definition before migration
-* *Related Issues:* https://ibm-software.atlassian.net/browse/DBACLD-230148 (Boolean), https://ibm-software.atlassian.net/browse/DBACLD-230145 (double, short, float, etc.)
-
-*Collection Types (Supported with Limitations):*
-
-* `java.util.List` / `java.util.ArrayList` - Supported for lists of:
-** Java wrapper types
-** Custom objects (see below)
-** *Note:* In {PRODUCT_SHORT} v9, List types must use generics (e.g., `List<String>`, `List<Integer>`)
-
-*Custom Objects (Fully Supported):*
-
-* Custom serializable objects are supported
-* *Fields within custom objects CAN use:*
-** Java primitive types (boolean, int, long, float, double, short, byte, char)
-** Java wrapper types (Integer, Long, Float, Double, Short, Boolean)
-** `java.lang.String`
-** `java.util.Date`
-** `java.time.LocalDate`
-** `java.time.LocalDateTime`
-** `java.time.LocalTime`
-** `java.time.OffsetDateTime`
-** Other custom objects (nested objects)
-** Lists of the above types
-* *Important:* The restriction on primitive types applies ONLY to process variables, NOT to fields within custom objects
-
-*Not Supported:*
-
-* `java.util.Map`, `java.util.Set` and other collection types besides List
-* `java.time.ZonedDateTime`
-* `java.time.Instant`
-* `java.time.Duration`
-* `java.time.Period`
-* Enums
-* Arrays (use List instead)
-* Complex types not listed above
-
-*Known Issues:*
-
-* *java.time Types in Custom Objects:* While `java.time.*` types (LocalDate, LocalDateTime, LocalTime, OffsetDateTime) are supported within custom objects, they are serialized as binary data and may have timezone-related issues. Verify timestamps after migration.
-* For the general timestamp timezone issue affecting migrated Process Instances, see xref:_6_timestamp_handling[§7 Timestamp Handling].
-
-*Special variables:*
-
-* *initiator:* In {PRODUCT_SHORT} v8, the `initiator` variable is automatically created when a process instance starts, even if it is not defined in the BPMN process definition. As a result, this variable may also appear in the migrated {PRODUCT_SHORT} v9 process instance.
-
-==== 3. Supported Active Node Types
-
-Process instances can only have active nodes of these types:
-
-* *Boundary Catching Timer Event* on a *User Task*, *Reusable Subprocess* or an *Embedded Subprocess* nodes only
-* *Intermediate Catching Signal Event*
-* *Intermediate Catching Timer Event*
-* *User Task*
-* *Gateway* (join) — a converging gateway waiting for all incoming sequence flow tokens to arrive before the process instance can proceed.
-
-==== 4. Timer Restrictions
-
-* Supported Timer Node Types:
-** *Boundary Catching Timer Event* on a *User Task*, *Reusable Subprocess* or an *Embedded Subprocess* nodes only
-** *Intermediate Catching Timer Event*
-
-* Supported Timer Configuration:
-** Timer Type: Only one-time (delay) timers are supported
-** Periodic Timers: Not supported at this time
-
-* Supported Timer-Related Features:
-** User Task Timers:
-*** SLA (Service Level Agreement)
-** Node-Level SLAs:
-*** SLA configuration on any node type
-** Process-Level Features:
-*** Process Instance SLAs
-
-* Unsupported Timer-Related Features:
-** User Task Timers:
-*** Reassignments
-*** Notifications
-** Process-Level Features:
-*** Process Instance canceling timers
-
-==== 5. User Task Restrictions
-
-User Task nodes must not use:
-
-* Reassignments
-* Notifications
-* Multi-instance configuration
-
-==== 6. Timestamp Handling
-
-{PRODUCT_SHORT} v8 stores timestamps (process instance start times, active node and work-item creation times, EJB timer fire times) as wall-clock time in the JBoss/WildFly server's local timezone, *without* any UTC offset. {PRODUCT_SHORT} v9 expects and stores all timestamps in UTC.
-
-*Mitigation:* Set `V8_TIMESTAMPS_TIMEZONE` to the IANA timezone ID of the v8 JBoss/WildFly server (e.g. `Europe/Prague`, `America/New_York`). The tool applies this correction uniformly to all affected timestamps — EJB timer fire times, process instance start dates, and node/work-item creation dates — before writing them to v9. When the v8 server ran in UTC, set this parameter to `UTC`.
-
-NOTE: `V8_TIMESTAMPS_TIMEZONE` is *mandatory* for all migrations.
-
-=== Platform Limitations
-
-==== {PRODUCT_SHORT} v8 Requirements
-
-* *Supported databases:* PostgreSQL, Oracle
-* *Minimum version:* 8.0.5 or higher
-
-==== {PRODUCT_SHORT} v9 Requirements
-
-* *Supported versions:* ${project.version}
-* *Supported platforms:* Quarkus, Spring Boot
-* *Supported databases:* All databases supported by {PRODUCT_SHORT} v9
-
-== Compatibility Matrix
-
-=== {PRODUCT_SHORT} v8 (Source Environment)
-
-* *Databases:* PostgreSQL, Oracle
-* *Minimum Version:* 8.0.5+
-
-=== {PRODUCT_SHORT} v9 (Target Environment)
-
-* *Databases:* All databases supported by {PRODUCT_SHORT} v9
-* *Versions:* ${project.version}
-* *Platform:* Quarkus, Spring Boot
-
-== Support and Troubleshooting
-
-If you encounter issues during migration:
-
-. *Verify Configuration:* Double-check all environment variables in your `.env` file
-. *Check Prerequisites:* Ensure all required systems are running and accessible
-. *Review Limitations:* Confirm your Process Instances meet all eligibility criteria
-. *Examine Report Files:* Check the `output/` directory for detailed error messages
-. *Check Logs:* Review the complete console output for error details
-. *Troubleshoot Network Issues:* As the ADM tool runs inside Docker while the v8 kie-server or the v9 environment might run outside Docker, ensure proper network connectivity. Common issues include:
-* Docker container cannot reach host services: Use `host.docker.internal` (Mac/Windows) or `172.17.0.1` (Linux) instead of `localhost`
-* Firewall rules blocking container-to-host communication
-* Incorrect port mappings in docker-compose configuration
-* DNS resolution issues between containers and external services
-
-For additional assistance, refer to the {PRODUCT_SHORT} documentation or send an email to `bamoe-adm-limited-access@wwpdl.vnet.ibm.com`.
+NOTE:: * If neither of the two variables `V8_PROCESS_ID` or `V8_PROCESS_INSTANCE_IDS`  are provided, all active Process Instances of the configured `V8_DEPLOYMENT_ID` are migrated. This is the simplest option when Process Instances have subprocesses, as all instances are included automatically.
