@@ -1,0 +1,347 @@
+= Runtime environment API call migration examples
+
+include::../../_partials/attributes.adoc[]
+:imagesdir: ../../_images
+include::../../_styles/images.adoc[]
+
+{PRODUCT_SHORT} 9 does not include the KIE Server REST API. Client applications that call it must be changed to call the APIs of the Business Service. The examples in this section show how a specific {PRODUCT_SHORT} 8 call maps to the available {PRODUCT_SHORT} 9 APIs.
+
+Each example replaces a {PRODUCT_SHORT} 8 client call that depended on the KIE Server, and gives the {PRODUCT_SHORT} 9 endpoint or query, the request and response details, and a runnable command. 
+
+They help teams that built client applications on the {PRODUCT_SHORT} 8 KIE Server REST API to move those calls to a {PRODUCT_SHORT} 9 Business Service.
+
+The following table summarizes the different usecases.
+
+[cols="1,2",options="header"]
+|===
+| Task 
+| {PRODUCT_SHORT} 9 approach
+
+| Update the SLA of a node instance 
+| Process management add-on
+
+| Update the SLA of a process instance 
+| Process management add-on
+
+| Get the root process instance id 
+| Data Index
+
+| Start a process instance 
+| Process REST API
+
+| Abort a process instance 
+| Process REST API
+
+| Update process instance variables 
+| Process REST API
+
+| Trigger or retrigger a node 
+| Process management add-on
+
+| Read process instance data 
+| Data Index
+
+| Read process definition data 
+| Data Index
+
+| Read node audit data 
+| Data Audit
+
+| Complete a user task 
+| User task REST API
+
+| Complete a work item 
+| Process REST API
+|===
+
+Points that apply to all examples:
+
+* A {PRODUCT_SHORT} 9 Business Service is a standalone application. There is no KIE container, so no URL contains `{containerId}`.
+* Endpoints under `/management/...` need the process management add*on. ⚠️ Confirm the add*on names for Quarkus and Spring Boot.
+* Process REST API endpoints are generated for each process, so the examples use a sample process with the id `orderProcess`.
+
+The examples use these placeholders:
+
+* `$BASE_URL` — the base URL of the Business Service.
+* `<piid>` — a process instance id.
+* `<niid>` — a node instance id.
+* `<tid>` — a user task id.
+* `<wid>` — a work item id.
+
+The curl commands do not include authentication. If security is enabled for the Business Service, add the credentials that your identity provider requires, for example `-H "Authorization: Bearer <token>"`.
+
+The GraphQL queries run against the Data Index and Data Audit services. ⚠️ Confirm the GraphQL endpoint of the Data Index, and whether it is separate from `$BASE_URL`, for each supported deployment.
+
+== Update the SLA of a node instance
+
+Use `PATCH /management/processes/{processId}/instances/{piid}/nodeInstances/{niid}/sla`.
+
+. Find the node instance id with `GET /management/processes/{processId}/instances/{piid}/nodeInstances`.
+
+. Send the new due date. Only an absolute time is supported. The body is `{"expirationTime": "<ISO-8601 date-time with offset>"}`.
++
+[source,bash]
+----
+curl -X PATCH "$BASE_URL/management/processes/orderProcess/instances/<piid>/nodeInstances/<niid>/sla" \
+     -H "Content-Type: application/json" -d '{"expirationTime":"2026-06-01T10:00:00Z"}'
+----
++
+Success returns `200` with a message that the SLA due date was updated.
+
+If `expirationTime` is missing, or the node has no SLA timer, the call returns `400` with the reason in the message.
+
+== Update the SLA of a process instance
+
+Use `PATCH /management/processes/{processId}/instances/{piid}/sla`. The body, limits, and responses are the same as for a node instance. The call changes the SLA of the process instance itself.
+
+[source,bash]
+----
+curl -X PATCH "$BASE_URL/management/processes/orderProcess/instances/<piid>/sla" \
+  -H "Content-Type: application/json" -d '{"expirationTime":"2026-06-01T10:00:00Z"}'
+----
+
+== Get the root process instance id
+
+Query the Data Index. Every process instance exposes `rootProcessInstanceId`. For a root instance, it is the instance itself.
+
+[source,graphql]
+----
+query RootOf($id: IdArgument!) {
+  ProcessInstances(where: { id: $id }) {
+    id
+    rootProcessInstanceId
+    parentProcessInstanceId
+  }
+}
+= variables: { "id": { "equal": "<processInstanceId>" } }
+----
+
+== Start a process instance
+
+Use `POST /{processId}`. The body is the JSON of the process input variables. The response is `201 Created` with the process variables, including the instance `id`.
+
+[source,bash]
+----
+curl -X POST "$BASE_URL/orderProcess" \
+  -H "Content-Type: application/json" \
+  -d '{"customer":"ACME","amount":120}'
+----
+
+The schema of the input payload is available at `GET /{processId}/schema`.
+
+== Abort a process instance
+
+Use `DELETE /{processId}/{piid}`. The call aborts the instance and returns its variables. It returns `404` if the instance is not found.
+
+[source,bash]
+----
+curl -X DELETE "$BASE_URL/orderProcess/<piid>"
+----
+
+== Update process instance variables
+
+- `PATCH /{processId}/{piid}` merges the variables that you send into the existing variables.
+- `PUT /{processId}/{piid}` replaces the whole model.
+
+Both calls return the updated model, and `404` if the instance is not found.
+
+[source,bash]
+----
+curl -X PATCH "$BASE_URL/orderProcess/<piid>" \
+  -H "Content-Type: application/json" -d '{"amount":150}'
+----
+
+== Trigger or retrigger a node
+
+Use `POST /management/processes/{processId}/instances/{piid}/nodes/{nodeId}` to start a node that has already finished or was aborted. The call creates a new node instance. It does not cancel any node instance that is already active.
+
+[source,bash]
+----
+curl -X POST "$BASE_URL/management/processes/orderProcess/instances/<piid>/nodes/<nodeId>"
+----
+
+`POST .../instances/{piid}/nodeInstances/{niid}` is a different call. It cancels one active node instance and runs it again, for example a stuck work item. It needs the id of a live node instance, so it cannot go back to a node that has already finished.
+
+== Read process instance data
+
+Query the Data Index. One query returns the nodes of an instance, its child process instances, and its user tasks. Together they can build the execution-history tree.
+
+[source,graphql]
+----
+query InstanceTree($pid: IdArgument!) {
+  ProcessInstances(where: { id: $pid }) {
+    id
+    processId
+    processName
+    state
+    start
+    end
+    rootProcessInstanceId
+    parentProcessInstanceId
+    businessKey
+    nodes {
+      id
+      name
+      type
+      enter
+      exit
+      definitionId
+      nodeId
+      slaDueDate
+      errorMessage
+    }
+    childProcessInstances {
+      id
+      processName
+      state
+      start
+      end
+      nodes {
+        id
+        name
+        type
+        enter
+        exit
+        definitionId
+        nodeId
+      }
+    }
+  }
+  UserTaskInstances(where: { processInstanceId: $pid }) {
+    id
+    name
+    state
+    started
+    completed
+    actualOwner
+    referenceName
+    priority
+    potentialUsers
+    potentialGroups
+    adminUsers
+    adminGroups
+  }
+}
+----
+
+== Read process definition data
+
+The Data Index `ProcessDefinitions` query returns the structure of a process.
+
+[source,graphql]
+----
+query ProcessDefinition($pid: String!) {
+  ProcessDefinitions(where: { id: { equal: $pid } }) {
+    id
+    name
+    version
+    type
+    description
+    nodes {
+      id
+      name
+      type
+      uniqueId
+      metadata {
+        UniqueId
+        state
+        branch
+        action
+      }
+    }
+  }
+}
+# variables: { "pid": "<processId>" }
+----
+
+== Read node audit data
+
+Use Data Audit queries. Data Audit records the node lifecycle events.
+
+[source,graphql]
+----
+query NodeLifecycleAudit($instanceId: String!) {
+  GetAllProcessInstancesNodeByProcessInstanceId(processInstanceId: $instanceId) {
+    eventId
+    eventDate
+    eventUser
+    eventType
+    processId
+    processInstanceId
+    parentProcessInstanceId
+    rootProcessInstanceId
+    nodeType
+    nodeName
+    nodeInstanceId
+    connection
+    workItemId
+    slaDueDate
+    inputArgs
+    outputArgs
+    eventData
+  }
+}
+# variables: { "instanceId": "<piid>" }
+----
+
+To send the same query with curl:
+
+[source,bash]
+----
+curl -X POST "$BASE_URL/data-audit/q" -H "Content-Type: application/json" \
+  -d '{"query":"query($instanceId: String!){ GetAllProcessInstancesNodeByProcessInstanceId(processInstanceId:$instanceId){ eventDate eventType nodeType nodeName nodeInstanceId connection } }","variables":{"instanceId":"<piid>"}}'
+----
+
+== Complete a user task
+
+Use `POST /usertasks/instance/{tid}/transition`.
+
+. Find the task id. In {PRODUCT_SHORT} 8, a client could identify a task by the process instance and the task name. In {PRODUCT_SHORT} 9, you need the task id. Use one of these calls:
+
+   * All tasks of a user: `GET /usertasks/instance?user=jdoe`
+   * Tasks of a process instance: `GET /usertasks/instance?user=jdoe&processInstanceId={piid}`
+   * A task by name: `GET /usertasks/instance?user=jdoe&processInstanceId={piid}&taskName={taskName}`
+   * Optional filters: `processId`, `status` (can be repeated), and `format=summary`.
+
+. Optional: list the transitions that the requesting user can run on the task with `GET /usertasks/instance/{tid}/transition`.
+
+. Complete the task. The `data` field holds the output variables.
++
+[source,bash]
+----
+curl -X POST "$BASE_URL/usertasks/instance/<tid>/transition?user=jdoe" \
+     -H "Content-Type: application/json" \
+     -d '{"transitionId":"complete","data":{"approved":true}}'
+----
+
+The `user` and `group` query parameters identify the caller. When security is off, they are used as given. When security is on, they are honored only if the caller has a role that allows impersonation.
+
+{PRODUCT_SHORT} 9 has two user task lifecycles:
+
+* `kogito` is the default.
+* `ws-human-task` is the lifecycle carried over from {PRODUCT_SHORT} 8. To select it, add this property to `application.properties`:
+
+[source,properties]
+----
+kogito.usertasks.lifecycle=ws-human-task
+----
+
+⚠️ Confirm that the property applies to both Quarkus and Spring Boot.
+
+== Complete a work item
+
+Use `POST /{processId}/{piid}/{taskName}/{wid}?phase=complete`.
+
+. Find the work item id with `GET /{processId}/{piid}/tasks`. The call lists the active work items of the instance.
+
+. Send the output parameters of the node as JSON. The body matches a generated `*TaskOutput` class. Its schema is available at `GET /{processId}/{taskName}/schema`.
++
+[source,bash]
+----
+curl -X POST "$BASE_URL/orderProcess/<piid>/Check_Stock/<wid>?phase=complete" \
+     -H "Content-Type: application/json" -d '{"inStock":true}'
+----
++
+The response is `200` with the updated process variables.
+
+The `user` and `group` query parameters are accepted. `phase=complete` is the default.

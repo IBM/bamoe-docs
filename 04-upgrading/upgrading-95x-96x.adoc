@@ -54,10 +54,12 @@ _Business Service(s)_ project(s) can be upgraded by changing their Maven depende
 
 The following tools are required to upgrade your _Business Service_ projects to {PRODUCT_SHORT} version {VERSION}:
 
-* https://openjdk.org[JDK 21] is installed (or other version required for your _Business Service_). JDK 21 is required for the {PRODUCT_SHORT} components but _Business Services_ can be developed in other versions.
+* https://openjdk.org[JDK 25] is installed (or other version required for your _Business Service_). JDK 25 is required for the {PRODUCT_SHORT} components but _Business Services_ can be developed in other versions with some limitations (see Note below).
 * https://maven.apache.org[Apache Maven latest version] is installed.
 - https://code.visualstudio.com/download[Visual Studio Code IDE] latest version installed.
 - Upgraded {PRODUCT_SHORT} Dev environment with {MVN_REPO} @ {IMAGE_VERSION}
+
+NOTE: If your _Business Service_ depends on JDK-internal APIs (for example, via `--add-opens` or `sun.misc.*`), use reflection on JDK internals, or rely on JDK 21-specific runtime behavior. Test their deployment against JDK 25 before upgrading to {PRODUCT_SHORT} {VERSION}. If you need to stay on JDK 21 you can use the `-jdk21` tagged variant of the images.
 
 Once your {PRODUCT_SHORT} Dev environment is upgraded, upgrading your _Business Service_ projects from {PRODUCT_SHORT} {VERSION_95X} to {PRODUCT_SHORT} version {VERSION} requires only minimal changes.
 
