@@ -60,18 +60,18 @@ Follow this procedure to install the {ADM_TOOL}:
 
 . Extract the distribution:
 +
-[source,bash]
+[source,bash,subs="attributes+"]
 ----
-unzip `bamoe-adm-tool-${project.version}.zip
-cd bamoe-adm-tool-${project-version}
+unzip `bamoe-adm-tool-{VERSION}.zip
+cd bamoe-adm-tool-{VERSION}
 ----
 
 . Load and verify the Docker image:
 +
-[source,bash]
+[source,bash,subs="attributes+"]
 ----
 # Load the Docker image
-docker load -i container-images/bamoe-adm-migration-tool-${project.version}.tar
+docker load -i container-images/bamoe-adm-migration-tool-{VERSION}.tar
 
 # Verify the image is loaded
 docker images | grep bamoe-active-data-migration-tool
@@ -79,56 +79,62 @@ docker images | grep bamoe-active-data-migration-tool
 
 . Install Maven Artifacts required for the tool, or you can deploy the artifacts to your Enterprise Maven repository using your organization's deployment process:
 +
-[source, bash]
+[source, bash,subs="attributes+"]
 ----
 cd maven-artifacts
 
 # Install parent POMs first
-mvn install:install-file -Dfile=bamoe-adm-v9-build-parent-${project.version}.pom \
+mvn install:install-file -Dfile=bamoe-adm-v9-build-parent-{VERSION}.pom \
   -DgroupId=com.ibm.bamoe -DartifactId=bamoe-adm-v9-build-parent \
-  -Dversion=${project.version} -Dpackaging=pom
+  -Dversion={VERSION} -Dpackaging=pom
 
-mvn install:install-file -Dfile=bamoe-adm-v9-addon-parent-${project.version}.pom \
+mvn install:install-file -Dfile=bamoe-adm-v9-addon-parent-{VERSION}.pom \
   -DgroupId=com.ibm.bamoe -DartifactId=bamoe-adm-v9-addon-parent \
-  -Dversion=${project.version} -Dpackaging=pom
+  -Dversion={VERSION} -Dpackaging=pom
 
-mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-parent-${project.version}.pom \
+mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-parent-{VERSION}.pom \
   -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-quarkus-adm-parent \
-  -Dversion=${project.version} -Dpackaging=pom
+  -Dversion={VERSION} -Dpackaging=pom
 
 # Install JAR artifacts
-mvn install:install-file -Dfile=bamoe-addons-adm-common-${project.version}.jar \
+mvn install:install-file -Dfile=bamoe-addons-adm-common-{VERSION}.jar \
   -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-adm-common \
-  -Dversion=${project.version} -Dpackaging=jar
+  -Dversion={VERSION} -Dpackaging=jar
 
-mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-${project.version}.jar \
+mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-{VERSION}.jar \
   -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-quarkus-adm \
-  -Dversion=${project.version} -Dpackaging=jar
+  -Dversion={VERSION} -Dpackaging=jar
 
-mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-deployment-${project.version}.jar \
+mvn install:install-file -Dfile=bamoe-addons-quarkus-adm-deployment-{VERSION}.jar \
   -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-quarkus-adm-deployment \
-  -Dversion=${project.version} -Dpackaging=jar
+  -Dversion={VERSION} -Dpackaging=jar
 
-mvn install:install-file -Dfile=bamoe-addons-spring-boot-adm-${project.version}.jar \
+mvn install:install-file -Dfile=bamoe-addons-spring-boot-adm-{VERSION}.jar \
   -DgroupId=com.ibm.bamoe -DartifactId=bamoe-addons-spring-boot-adm \
-  -Dversion=${project.version} -Dpackaging=jar
+  -Dversion={VERSION} -Dpackaging=jar
 ----
 
 . Add one of following dependencies to your v9 {PRODUCT_SHORT} _Business Service_ project `pom.xml` depending on whether you are using Quarkus or Spring Boot:
++
+*Quarkus*
 +
 [source,xml]
 ----
 <dependency>
   <groupId>com.ibm.bamoe</groupId>
   <artifactId>bamoe-addons-quarkus-adm</artifactId>
+  <version>0.4.0</version>
 </dependency>
 ----
++
+*Spring Boot*
 +
 [source,xml]
 ----
 <dependency>
   <groupId>com.ibm.bamoe</groupId>
   <artifactId>bamoe-addons-spring-boot-adm</artifactId>
+  <version>0.4.0</version>
 </dependency>
 ----
 
@@ -154,7 +160,7 @@ IMPORTANT: The `+"com.ibm.bamoe.**"+` package must be included in `scanBasePacka
 
 . If you plan to use {MANAGEMENT_CONSOLE} or other external applications to interact with your _Business Service_, configure CORS:
 +
-[source,java]
+[source,java,subs="attributes"]
 ----
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -175,19 +181,19 @@ public class BamoeCorsConfig {
         corsConfiguration.addAllowedHeader(CorsConfiguration.ALL);
         
         // Explicitly setting the list of the supported origin patterns (required when setting Allow Credentials to true).
-        // In all BAMOE examples BAMOE Management Console by default runs in port 8280 or 8380.
+        // In all BAMOE examples {MANAGEMENT_CONSOLE} by default runs in port 8280 or 8380.
         corsConfiguration.setAllowedOriginPatterns(Arrays.asList(
             "http://*:8080",
             "http://*:8081",
-            "http://*:8280",  // BAMOE Management Console default port
+            "http://*:8280",  // {MANAGEMENT_CONSOLE} default port
             "http://*:8281",
             "http://*:8380"
         ));
         
-        // Enabling all HTTP methods since BAMOE Management Console will make use of all of them for different purposes (POST, GET, PATCH, PUT, DELETE, OPTIONS)
+        // Enabling all HTTP methods since {MANAGEMENT_CONSOLE} will make use of all of them for different purposes (POST, GET, PATCH, PUT, DELETE, OPTIONS)
         corsConfiguration.addAllowedMethod(CorsConfiguration.ALL);
         
-        // Path patterns where the Cors configuration should be applied to. It's mandatory to include the endpoints for the different subsystems Processes, Tasks, Data-Index (graphql), Jobs...
+        // Path patterns where the Cors configuration should be applied to. It is mandatory to include the endpoints for the different subsystems Processes, Tasks, Data-Index (graphql), Jobs...
         // For Simplicity this example enables all the paths.
         source.registerCorsConfiguration("/**", corsConfiguration);
         
@@ -269,8 +275,6 @@ V9_USERNAME=admin
 V9_PASSWORD=admin
 ----
 
-// In Readme, but not useful in doc as we are considering this to be the first release of the tech preview. Consider adding for the next version - Upgrading from an earlier ADM release requires no changes: values that are not encrypted expressions, and for which no credentials provider is configured, are passed through untouched.
-
 === Encrypted mode (AES-GCM)
 
 In Encrypted mode, the credential may be replaced with an `${aes-gcm-nopadding::…}` expression. One decryption key covers all credentials.
@@ -333,7 +337,7 @@ You can confirm what the container actually received using the following command
 
 [source,bash]
 ----
-cd bamoe-${project.version}-active-data-migration-tool-docker-compose
+cd bamoe-{VERSION}-active-data-migration-tool-docker-compose
 docker compose -f docker-compose.yaml run --rm \
   --entrypoint sh migration-utility -c 'echo "[$V8_DATASOURCE_PASSWORD]"'
 ----
@@ -491,8 +495,6 @@ meaningless without the decryption key. The key must be stored separately.
 * Key rotation is manual: re-encrypt the affected values with the new key and update both the
 ciphertext and key variables together.
 
-
-
 === Selecting Process Instances for migration
 
 There are three different modes to select the Process Instances to be migrated. Choose the mode that is best adapted to your situation from the list in the following table:
@@ -503,7 +505,7 @@ There are three different modes to select the Process Instances to be migrated. 
 
 | Whole deployment
 | Neither `V8_PROCESS_ID` nor `V8_PROCESS_INSTANCE_IDS` set
-| ✅ All instances included automatically — subprocesses cannot be missed
+| ✅ All active instances of the of the configured `V8_DEPLOYMENT_ID` are migrated included subprocesses. This is the simplest option when Process Instances have subprocesses. 
 
 | By Process Definition
 | `V8_PROCESS_ID=<id>`
@@ -589,15 +591,13 @@ The migration tool supports two approaches for accessing your v8 KJAR and custom
 
 === Approach 1: Classpath (Local Filesystem)
 
-Use this approach when the KJAR and any custom libraries (e.g., data objects, utilities) are available as JAR files on your local machine.
-
-*Steps:*
+Use this approach when the KJAR and any custom libraries (e.g., data objects, utilities) are available as JAR files on your local machine. The procedure is as follows:
 
 . Change into the extracted distribution directory:
 +
-[source,bash]
+[source,bash,subs="attributes+"]
 ----
-cd bamoe-${project.version}-active-data-migration-tool-docker-compose
+cd container-images
 ----
 
 . Create a configuration file from the template:
@@ -655,15 +655,13 @@ docker compose -f docker-compose.yaml up
 
 === Approach 2: Maven Repository
 
-Use this approach when the KJAR and any custom libraries (e.g., data objects, utilities) are available in a Maven repository.
-
-*Steps:*
+Use this approach when the KJAR and any custom libraries (e.g., data objects, utilities) are available in a Maven repository. The procedure is as follows:
 
 . Change into the extracted distribution directory:
 +
-[source,bash]
+[source,bash,subs="attributes+"]
 ----
-cd bamoe-${project.version}-active-data-migration-tool-docker-compose
+cd container-images
 ----
 
 . Create a configuration file from the template:
@@ -722,7 +720,7 @@ docker compose -f docker-compose.yaml up
 
 Each successfully migrated v9 Process Instance will contain a process variable named `v8ProcessInstanceId` that references the original v8 instance ID. This ensures that v9 services, custom dashboards, or user tasks can look up and reference the original v8 source ID directly within the v9 runtime environment.
 
-Followning a successful migration you will find a summary of log message in your terminal output, like the following:
+Following a successful migration you will find a summary of log message in your terminal output that looks like the following:
 
 [source,bash]
 ----
@@ -741,7 +739,7 @@ bamoe-active-data-migration-tool  | 10:24:15.654 [main] INFO  c.i.b.a.v.m.AdmMig
 bamoe-active-data-migration-tool  | 10:24:15.654 [main] DEBUG c.i.b.a.v.m.AdmMigrationOrchestrator - Closing v8 runtime manager
 ----
 
-If you don't see this summary, the following list shows the reasons:
+If you don't see this summary, the following list shows some possible reasons:
 
 * Configuration validation likely failed
 * Verify all mandatory environment variables are set correctly
@@ -932,11 +930,9 @@ volumes:
 
 IMPORTANT: This version of the {ADM_TOOL} does not support the migration of all Process Instance types. Carefully review the limitations below to determine if your Process Instances are eligible for migration.
 
-=== Process Instance requirements
+Your Process Instances are eligible for migration if they fit in the supported categories described in the following sections. 
 
-Your Process Instances are eligible for migration if they fit in the supported categories described in the this section. 
-
-==== Subprocess relationships
+=== Subprocess relationships
 
 The {ADM_TOOL} is not able to migrate:
 
@@ -949,7 +945,7 @@ The {ADM_TOOL} is able to migrate embedded subprocesses as well as reusable subp
 ** `Abort parent = true`
 ** `Wait for completion = true`
 
-==== Supported variable types
+=== Supported variable types
 
 Process variables can use the following data types:
 
@@ -1022,7 +1018,7 @@ The restriction on primitive types only applies to process variables, and not to
 
 * *initiator:* In {PRODUCT_SHORT} v8, the `initiator` variable is automatically created when a process instance starts, even if it is not defined in the BPMN process definition. As a result, this variable may also appear in the migrated {PRODUCT_SHORT} v9 process instance.
 
-==== Supported active node types
+=== Supported active node types
 
 Process Instances can only have active nodes of these types:
 
@@ -1032,7 +1028,7 @@ Process Instances can only have active nodes of these types:
 * *User Task*
 * *Gateway* (join) — a converging gateway waiting for all incoming sequence flow tokens to arrive before the Process Instance can proceed.
 
-==== Timer restrictions
+=== Timer restrictions
 
 The following lists the supported Timer Node types:
 
@@ -1060,7 +1056,7 @@ The following lists the unsupported Timer-related features:
 * Process-Level Features:
 ** Process Instance canceling timers
 
-==== User Task restrictions
+=== User Task restrictions
 
 User Task nodes must not use:
 
@@ -1069,14 +1065,13 @@ User Task nodes must not use:
 * Multi-instance configuration
 
 [#timestamp-handling]
-==== Timestamp handling
+=== Timestamp handling
 
 {PRODUCT_SHORT} v8 stores timestamps (Process Instance start times, active node and work-item creation times, EJB timer fire times) as wall-clock time in the JBoss/WildFly server's local timezone, without any UTC offset. Whereas {PRODUCT_SHORT} v9 expects and stores all timestamps in UTC.
 
 To mitigate this problem set `V8_TIMESTAMPS_TIMEZONE` to the IANA timezone ID of the v8 JBoss/WildFly server (e.g., `Europe/Prague`, `America/New_York`). The {ADM_TOOL} applies this correction uniformly to all affected timestamps (EJB timer fire times, process instance start dates, and node/work-item creation dates) before writing them to v9. When the v8 server ran in UTC, set `V8_TIMESTAMPS_TIMEZONE` to `UTC`.
 
 NOTE: `V8_TIMESTAMPS_TIMEZONE` is mandatory for all migrations.
-
 
 == Compatibility Matrix
 
@@ -1088,7 +1083,7 @@ NOTE: `V8_TIMESTAMPS_TIMEZONE` is mandatory for all migrations.
 {PRODUCT_SHORT} v9 (target environment):
 
 * *Databases:* All databases supported by {PRODUCT_SHORT} v9
-* *Versions:* ${project.version}
+* *Versions:* {VERSION}
 * *Platform:* Quarkus, Spring Boot
 
 See xref:../../01-release-notes/supported-environments.adoc[Supported environments] for more information. 
@@ -1376,4 +1371,4 @@ The migration tool is configured using environment variables. Below is a compreh
 | KV v2 secret path. A path with no mount defaults to the `secret` mount. Mandatory when one of the credential providers is `bamoe-vault`.
 |===
 
-NOTE:: * If neither of the two variables `V8_PROCESS_ID` or `V8_PROCESS_INSTANCE_IDS`  are provided, all active Process Instances of the configured `V8_DEPLOYMENT_ID` are migrated. This is the simplest option when Process Instances have subprocesses, as all instances are included automatically.
+

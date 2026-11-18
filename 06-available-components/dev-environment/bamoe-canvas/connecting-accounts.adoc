@@ -22,7 +22,7 @@ For information about AI in {CANVAS}, see xref:../../../11-integrating-with-ai/i
 
 == Connecting to Git Providers
 
-{CANVAS} supports the integration with GitHub, GitHub Enterprise Server, GitLab, and Bitbucket Data Center. This integration enables you to connect their Git accounts to perform repository operations such as cloning, importing files, pushing and pulling changes, and creating repositories directly from the {PRODUCT_SHORT} workspace.
+{CANVAS} supports the integration with GitHub, GitHub Enterprise Server, GitLab, and Bitbucket Data Center. You can connect your Git accounts to perform repository operations such as cloning, importing files, pushing and pulling changes, and creating repositories directly from the {CANVAS} workspace.
 
 NOTE: To connect a Bitbucket account, you need to be using at least version 9.3.1 of {PRODUCT_SHORT} and {CANVAS}. This is due to Bitbucket now requiring a long token string instead of a password.
 
@@ -35,20 +35,32 @@ To connect to a Git provider account in {CANVAS},
 
 NOTE: For GitHub, GitHub Enterprise Server and GitLab, use a Personal Access Token. For Bitbucket Data Center, use Username and Personal Access Token. For more information on generating Personal Access Tokens, see xref:https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens[GitHub Docs], xref:https://docs.gitlab.com/user/profile/personal_access_tokens/[GitLab Docs] and xref:https://confluence.atlassian.com/bitbucketserver/http-access-tokens-939515499.html[Bitbucket Support].
 
+[#git-signing-canvas]
+=== Connecting accounts with Git signing enabled
+Many organizations protect Git repositories by requiring every commit to be signed. A signed commit also gives a reviewer proof that the change came from the author named on it, rather than from anyone holding an access token for that Git account. 
 
-=== Connecting to a repository with Git signing enabled
-Many organizations protect a repository by requiring every commit in it to be signed. A signed commit also gives a reviewer proof that the change came from the author named on it, rather than from anyone holding an access token for that Git account. If {CANVAS} has been configured to connect to your Git repository with `commitSigningEnabled` you will need to configure a signing key as described in the following procedure:
+Three conditions must all be met for a commit to display as "Verified".
 
-NOTE: GnuPG must be installed to create a key. If you already have a PGP key that you use for signing commits elsewhere, proceed to step 3 and use that key.
+. {CANVAS} signs the commit with the signing key. 
+. You upload the matching public key to the Git account. 
+. The author email on your commit matches a verified email on the Git account and an identity on the signing key. 
 
-. Create a key pair. Enter the email address of your Git account when GnuPG requests one, because your Git provider matches the signature to your Git account by email.
+{CANVAS} provides functionality for the first condition. The user is responsible for the other two. If the either of the other two conditions are not met a commit can be signed and pushed successfully and still display as "Unverified".
+
+If {CANVAS} has been configured to connect to your Git repository with `commitSigningEnabled` you will need to configure a signing key as described in this procedure. {CANVAS} requires the private key, not the public key. If you try to paste a public key into the configuration dialog, it is rejected. The private key never leaves the browser.
+
+If you want to configure Git signing for an existing repository connection (configured with a previous {PRODUCT_SHORT} version) you must remove the previously configured account and reconnect it with Commit Signing configured. Removing a Git account does not affect the projects in your workspace. 
+
+NOTE: {CANVAS} connects to Git providers over HTTPS and does not support SSH keys. If you already have a PGP key that you use for signing commits elsewhere, proceed to step 3 and use that key. Otherwise install GnuPG to create a key as described below. 
+
+. Generate a key pair. Enter the email address of your Git account when prompted by GnuPG. Your Git provider matches the signature to your Git account by email.
 +
 [source,console]
 ----
 gpg --full-generate-key
 ----
 
-. Find your key ID and use it in place of `<KEY_ID>` in the commands below.
+. Find your key ID and substitute it in place of `<KEY_ID>` in the commands below.
 +
 [source,console]
 ----
@@ -70,9 +82,11 @@ Or write it to a file, so that you can upload the file instead:
 gpg --armor --output myprivatekey.asc --export-secret-keys <KEY_ID>
 ----
 
-. In Canvas, open the accounts page and connect your Git account. Paste your access token as usual, then choose **Set up commit signing**.
+. In Canvas, open the Accounts page and connect your Git account. Paste your access token as usual, then choose **Commit signing (optional)**.
 
-. Paste the private key from step 3 into the signing key text field, or select **Upload key file** and choose the file you saved. The commands from steps 1 to 3 are also available within Canvas, under **How do I create a signing key?**
+. Paste the private key from step 3 into the signing key text field, or select **Upload key file** and choose the file you saved. The commands in steps 1 to 3 are also available within Canvas under **How do I create a signing key?**
++
+image::tools/git-commit-signing.png[Git commit signing dialog]
 
 . Review the key details that Canvas displays: the key ID, the identities and the expiry date. If your key has a passphrase, a passphrase field appears. Enter the passphrase, and select **Remember on this device** if you do not want to enter it again in later sessions.
 +
@@ -91,16 +105,39 @@ gpg --armor --output mypublickey.asc --export <KEY_ID>
 
 . Select **Save**. Canvas signs every commit it creates on this Git account from this point onward.
 
-. In a later browser session, the first commit that requires your key opens a modal asking for your passphrase. This occurs once per session, and does not occur if you selected **Remember on this device** or your key has no passphrase.
+. In a later browser session, the first commit that requires your key opens a dialog requesting your passphrase. This occurs once per session, and does not occur if you selected **Remember on this device** or your key has no passphrase.
 
+Once the key is saved, {CANVAS} signs every commit it creates on that Git account. This includes saving and syncing a project, creating a repository, creating a Gist or a Snippet, and using an Accelerator. Commits that Canvas created before the key was added are signed on the next push, so work committed before signing was configured is also signed.
+
+If you have difficulties completing these steps check solutions described in the following sections:
+
+==== Problems that prevent a key from being saved
+
+{CANVAS} displays an error message and keeps the *Save* button disabled if the key has been revoked, has expired, or has no signing capability. In any of these cases the key is not a valid signing key and cannot produce a signature.
+
+==== Problems that produce a warning only
+{CANVAS} displays a warning message but enables the key to be saved in the three following cases:
+
+* a key with no email address on it, 
+* a Git account with no email address on it, 
+* a key whose email does not match the email of the Git account.
+
+The key is saved because it signs correctly and the push succeeds. What fails is the Git provider's ability to attribute the signature to the user, so the commit displays as "Unverified". 
+
+==== Storing the passphrase
+By default {CANVAS} retains the passphrase in memory for the current browser session only, and requests it when you next open a session. Selecting "Remember on this device" stores it in the browser instead, so that{CANVAS} no longer asks for it. This option may be convenient but is less secure, because anyone with access to that browser then has both the signing key and the passphrase that unlocks it.
+
+==== One key per Git account
+If you have more than one connected Git account, commit signing must be configured separately for each Git account use a different key.
 
 == Connecting to Cloud Providers
 
-{CANVAS} supports deployment to Kubernetes and OpenShift environments through cloud provider connections. this integration enables you deploy and test your BPMN and DMN models. The available cloud providers are Kubernetes (Kind), Kubernetes (Minikube), Kubernetes (Cloud), and OpenShift.
+{CANVAS} supports Dev Deployments to Kubernetes and OpenShift environments through a Cloud provider connections. This integration enables you to deploy and test your BPMN and DMN models. The available cloud providers are Kubernetes (Kind), Kubernetes (Minikube), Kubernetes (Cloud), and OpenShift. For more information on Dev Deployments see xref:dev-deployments.adoc[{CANVAS} Dev Deployments]
 
-.Procedure
 To connect to a Cloud provider account in {CANVAS}, 
 
 . Navigate to *Profile* → *Connect to an Account*. 
 . From the list of available Cloud providers, select the provider you wish to integrate. 
 . Provide the configuration details and token to establish the connection.
+
+
