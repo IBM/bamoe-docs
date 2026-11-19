@@ -61,21 +61,6 @@ To install on OpenShift, first get the default OpenShift domain for your routes 
 oc get ingresses.config cluster --output jsonpath={.spec.domain}
 ----
 
-////
-If you do not have access rights to this configuration, try creating a dummy route resource and checking its domain.
-
-Then, install the Helm chart by using the following commands:
-
-[source,shell,subs="attributes+"]
-----
-helm pull oci://quay.io/bamoe/consoles-helm-chart --version={IMAGE_VERSION} --untar
-helm install bamoe-management-console ./consoles-helm-chart \
- --values ./consoles-helm-chart/values-openshift.yaml \
-  --set global.openshiftRouteDomain="<YOUR_OCP_ROUTE_DOMAIN>"
-----
-
-////
-
 You can then install the Helm chart with the following commands:
 
 [source,shell,subs="attributes+"]
@@ -159,19 +144,6 @@ helm install my-bamoe-runtime-environment ./dmoe-runtime-environment-helm-chart 
 ----
 
 Where dmoe-runtime-environment-helm-chart is replaced by pamoe-runtime-environment-helm-chart if you are working with {PRODUCT_PAM}.
-
-////
-
-For all Helm chart installations mentioned, different settings can be applied by editing the `values.yaml` file or passing the `--set` flag as in the example:
-[source,shell,subs="attributes+"]
-
-----
-helm install bamoe-management-console ./consoles-helm-chart --set <my.configuration>="<value>"
-----
-
-Following is the list of all available configurations for the Helm chart.
-
-////
 
 == Deploy directly on OpenShift (using oc CLI)
 
