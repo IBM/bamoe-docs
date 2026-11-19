@@ -156,7 +156,7 @@ Create [`v9-app/pom.xml`](v9-app/pom.xml) with Quarkus dependencies:
     
     <properties>
         <version.quarkus>3.33.3.2</version.quarkus>
-        <version.bamoe>9.6.0-ibm-0004</version.bamoe>
+        <version.bamoe>9.7.0-ibm-0004</version.bamoe>
     </properties>
     
     <dependencies>

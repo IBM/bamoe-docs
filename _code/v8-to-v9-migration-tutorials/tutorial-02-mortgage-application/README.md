@@ -37,7 +37,7 @@ You can create your BAMOE v9 project using either:
 For this tutorial, use the Full accelerator (supports BPMN + DMN + DRL):
 
 ```bash
-git clone git@github.com:IBM/bamoe-canvas-quarkus-accelerator.git -b 9.6.0-ibm-0004-quarkus-full mortgage-application-v9
+git clone git@github.com:IBM/bamoe-canvas-quarkus-accelerator.git -b 9.7.0-ibm-0004-quarkus-full mortgage-application-v9
 cd mortgage-application-v9
 ```
 
@@ -102,7 +102,7 @@ The v9 Mortgage Application includes:
 - **Version:** `1.0.0-SNAPSHOT`
 - **Packaging:** `jar` (Quarkus application)
 - **Java Version:** 17
-- **BAMOE Version:** 9.6.0-ibm-0004
+- **BAMOE Version:** 9.7.0-ibm-0004
 - **Quarkus Version:** 3.33.3.2
 
 **Process Details:**
@@ -193,7 +193,7 @@ Create a new BAMOE v9 project using the Quarkus Full accelerator. See the [main 
 
 For this tutorial, use the Full accelerator (BPMN + DMN + DRL):
 ```bash
-git clone git@github.com:IBM/bamoe-canvas-quarkus-accelerator.git -b 9.6.0-ibm-0004-quarkus-full mortgage-application-v9
+git clone git@github.com:IBM/bamoe-canvas-quarkus-accelerator.git -b 9.7.0-ibm-0004-quarkus-full mortgage-application-v9
 cd mortgage-application-v9
 ```
 
