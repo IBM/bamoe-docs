@@ -378,7 +378,7 @@ The following table lists the placeholder values for the two container images th
 
 | `<tag>` | `main` (or specific version) | `main` (or specific version) | `main` (or specific version) | `main` (or specific version) | `main` (or specific version)
 
-| `<java-base-image>` | `registry.access.redhat.com/ubi9/openjdk-21-runtime` | `registry.access.redhat.com/ubi9/openjdk-21-runtime` | `registry.access.redhat.com/ubi9/openjdk-21` | `registry.access.redhat.com/ubi9/openjdk-21` | `registry.access.redhat.com/ubi9/openjdk-21-runtime` 
+| `<java-base-image>` | `registry.access.redhat.com/ubi9/openjdk-25-runtime` | `registry.access.redhat.com/ubi9/openjdk-25-runtime` | `registry.access.redhat.com/ubi9/openjdk-25` | `registry.access.redhat.com/ubi9/openjdk-25` | `registry.access.redhat.com/ubi9/openjdk-25-runtime` 
 
 | `<version>` | `1.20`, etc. | ``1.20`, etc. | `1.20`, etc. | `1.20`, etc. | `1.20`, etc. 
 
@@ -426,7 +426,7 @@ The following example Dockerfile shows how to customize the base image version t
 FROM quay.io/bamoe/extended-services:main AS source
 
 # Change to UBI 9 OpenJDK 21 runtime with different version
-FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:1.20
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.20
 
 # Copy application
 COPY --from=source --chown=1000:0 /kie-sandbox/bamoe_extended_services /kie-sandbox/bamoe_extended_services
@@ -443,7 +443,7 @@ Your organization may require a specific runtime version of a (e.g., Java 25 ins
 === Using a different Java version in Java based images
 You can use the common template, see xref:#java-template[Common Dockerfile template for Java based images], and change the Java version in the base image. The Dockerfile structure remains the same. Only the `FROM` line changes to specify the desired Java version:
 
-* To upgrade to Java25 use `registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24` instead of `openjdk-21-runtime`
+* To upgrade to Java25 use `registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24` instead of `openjdk-25-runtime`
 * To use alternative Java distributions use base images like `eclipse-temurin:25-jre-alpine` or `amazoncorretto:25`
 
 === Using a different Node.js version
@@ -509,7 +509,7 @@ To override an Java based container (e.g., Extended Services, MCP Server) add th
 [source,dockerfile]
 ----
 # Use the latest patched OpenJDK runtime
-FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:1.24
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24
 
 # Apply additional OS security updates
 USER root
@@ -783,7 +783,7 @@ The following shows a complete example of a custom Extended services image with 
 ----
 FROM quay.io/bamoe/extended-services:main AS source
 
-FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:1.20
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.20
 
 # Copy enterprise CA certificates
 COPY corporate-ca-bundle.crt /tmp/corporate-ca.crt
