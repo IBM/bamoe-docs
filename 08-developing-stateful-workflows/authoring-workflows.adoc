@@ -290,7 +290,7 @@ kcontext.setVariable("fullName", firstName + " " + lastName);
 
 A _Business Service_ can record the input and output data of BPMN Service Tasks. When recording is enabled for a Service Task, the data is stored with the node instance and is available through the Data-Index GraphQL API, the Data-Audit GraphQL API, and the {MANAGEMENT_CONSOLE}.
 
-The feature applies to Service Tasks only. Other node types do not record input and output data. Recording is off by default (`false`), ensuring backward compatibility with existing _Business Services_.
+The feature applies to Service Tasks only. Recording is off by default (`false`), ensuring backward compatibility with existing _Business Services_.
 
 === Configuration levels and precedence
 
@@ -303,13 +303,13 @@ Process level::
 With the `recordArgs` metadata attribute on the process.
 
 Business Service level::
-With the `kogito.processes.service-tasks.record-io` property in `application.properties`.
+With the `kogito.processes.nodes.record-io` property in `application.properties`.
 
 If a setting exists at more than one level, the most specific one takes precedence:
 
 . `recordArgs` on the Service Task (highest precedence)
 . `recordArgs` on the Process
-. `kogito.processes.service-tasks.record-io` in `application.properties`
+. `kogito.processes.nodes.record-io` in `application.properties`
 . Default: `false` (lowest precedence)
 
 If a level has no setting, {PRODUCT_SHORT} uses the next level. An explicit `recordArgs` value in the BPMN model always overrides the application property.
@@ -323,7 +323,7 @@ To enable recording for all Service Tasks across all processes in a _Business Se
 +
 [source,properties]
 ----
-kogito.processes.service-tasks.record-io=true
+kogito.processes.nodes.record-io=true
 ----
 . Rebuild and restart the _Business Service_.
 
@@ -371,9 +371,8 @@ To enable or disable recording for a single Service Task:
 
 You can enable recording globally for a _Business Service_ and opt out for specific processes or tasks:
 
-. Set `kogito.processes.service-tasks.record-io=true` in `application.properties`.
+. Set `kogito.processes.nodes.record-io=true` in `application.properties`.
 . Add `recordArgs` with the value `false` to each Process or Service Task that must not record data.
-
 
 [#case-management]
 == Using Flexible processes for Case Management
