@@ -4,7 +4,6 @@ include::../../../_partials/attributes.adoc[]
 :imagesdir: ../../../_images
 include::../../../_styles/images.adoc[]
 
-
 {CANVAS} Dev Deployments offer extensive customization capabilities to accommodate diverse project requirements and deployment scenarios. You can define deployment configurations with fine-grained control over Kubernetes or OpenShift resources, providing the flexibility to tailor deployments to your exact specifications.
 
 [#1]
@@ -14,11 +13,11 @@ For convenience, one of the deployment options in {CANVAS} allows the user to in
 
 {CANVAS} expects a few things from a custom image to guarantee it can upload the project assets and manage the deployment on the Kubernetes/OpenShift cluster.
 
-=== Requirements:
+=== Requirements
 
-. Have the xref:dev-deployment-upload-service.adoc[Dev Deployment Upload Service] binary installed and available globally, as {CANVAS} will override the default command from your image with `dev-deployment-upload-service && <CUSTOM_COMMAND>` (`<CUSTOM_COMMAND>` is defined in the UI when deploying the image);
-. The image must expose port `8080`, and all services running on the container should listen to this port. This includes the `dev-deployment-upload-service`, which can be configured by setting the `DEV_DEPLOYMENT__UPLOAD_SERVICE_PORT` environment variable to `8080`;
-. After {CANVAS} uploads the assets to the `dev-deployment-upload-service` listening inside your image, and the service finishes unzipping and placing the files in the configured directory, it is expected that an application will start and provide an endpoint `/q/health` that responds with **`HTTP 200`** so that {CANVAS} can acknowledge that the application started successfully and is running;
+. Have the xref:dev-deployment-upload-service.adoc[Dev Deployment Upload Service] binary installed and available globally, as {CANVAS} overrides the default command from your image with `dev-deployment-upload-service && <CUSTOM_COMMAND>` (`<CUSTOM_COMMAND>` is defined in the UI when deploying the image).
+. The image must expose port `8080`, and all services running on the container should listen to this port. This includes the `dev-deployment-upload-service`, which can be configured by setting the `DEV_DEPLOYMENT__UPLOAD_SERVICE_PORT` environment variable to `8080`.
+. After {CANVAS} uploads the assets to the `dev-deployment-upload-service` listening inside your image, and the service finishes unzipping and placing the files in the configured directory, it is expected that an application will start and provide an endpoint `/q/health` that responds with `HTTP 200` so that {CANVAS} can acknowledge that the application started successfully and is running.
 
 === Example 1: Using the BAMOE Canvas Dev Deployment Base image
 
@@ -68,7 +67,7 @@ Using the `icr.io/appcafe/ibm-semeru-runtimes:open-21-jdk-ubi-minimal` image as 
 FROM icr.io/appcafe/ibm-semeru-runtimes:open-21-jdk-ubi-minimal
 
 # Arguments and environment variables to define our user and home path.
-# Obs.: This can vary according to your base image.
+# Note: This can vary according to your base image.
 ARG USER_ID_ARG=185
 ARG HOME_PATH_ARG=$HOME
 ENV USER_ID=${USER_ID_ARG}
@@ -124,50 +123,50 @@ ENTRYPOINT ["/bin/bash", "-c"]
 # The CMD directive is unnecessary since {CANVAS} will overwrite it.
 ----
 
-All that is needed to do is build and publish the image.
+After creating the Containerfile, build and publish the image to your container registry.
 
 === Using the custom image on {CANVAS}
 
-For the following steps, assume the image tagged and pushed to `quay.io/myUserName/myDevDeploymentImage:latest`.
+For the following steps, assume the image is tagged and pushed to `quay.io/myUserName/myDevDeploymentImage:latest`.
 
-When creating a Dev Deployment on {CANVAS}, this modal will display:
+When creating a Dev Deployment on {CANVAS}, this modal is displayed:
 
 .Deploy modal
-image::tools/devDeployments/deployment-option-quarkus-blank-app.png[width=720]
+image::tools/devDeployments/deployment-option-quarkus-blank-app.png["Deploy modal in {CANVAS} showing the default Quarkus Blank App option",width=720]
 
 By default, it uses the pre-configured `Quarkus Blank App` option.
 To use the custom image, open the dropdown and select `Custom Image`.
 
 .Custom Image deployment option
-image::tools/devDeployments/deployment-option-custom-image.png[width=720]
+image::tools/devDeployments/deployment-option-custom-image.png["Deploy modal in {CANVAS} with the Custom Image deployment option selected",width=720]
 
 Notice the `Docker Image` parameter; it must be changed to the custom image tag created (`quay.io/myUserName/myDevDeploymentImage:latest` in this example).
 
-Also, notice the `Command` parameter; Its value is the command executed inside the `$HOME_PATH/app` directory after the upload step is finished.
-In other words, after the xref:#token_interpolation[token interpolation] is finished, the resulting command executed on the container will be `dev-deployment-upload-service && ./mvnw quarkus:dev`.
+Also, notice the `Command` parameter; its value is the command executed inside the `$HOME_PATH/app` directory after the upload step is finished.
+In other words, after xref:#token_interpolation[token interpolation] is finished, the resulting command executed on the container will be `dev-deployment-upload-service && ./mvnw quarkus:dev`.
 
 This image does not provide the Maven binary globally, so it is not possible to call `mvn` directly. Instead, the image provides a Maven wrapper that can be called with `./mvnw` from the `$HOME_PATH` directory.
 
 When deploying to a local Kubernetes cluster configured via the Kubernetes Cluster Wizard from {CANVAS}, the `Command` will need a few more parameters for a Quarkus app:
 
-[source]
+[source,console]
 ----
-`./mvnw quarkus:dev -Dquarkus.http.non-application-root-path=/${{ devDeployment.uniqueName }}/q -Dquarkus.http.root-path=/${{ devDeployment.uniqueName }}"`
+./mvnw quarkus:dev -Dquarkus.http.non-application-root-path=/${{ devDeployment.uniqueName }}/q -Dquarkus.http.root-path=/${{ devDeployment.uniqueName }}
 ----
 When deploying to an OpenShift cluster, `./mvnw quarkus:dev` will work without any flags.
 
-This is because the Ingress controller is configured to use sub-paths for each Dev Deployment instead of new subdomains on the Kubernetes cluster, verify that the Quarkus app conforms to these sub-paths.
+Because the Ingress controller is configured to use sub-paths for each Dev Deployment instead of new subdomains on the Kubernetes cluster, verify that the Quarkus app conforms to these sub-paths.
 
 [#2]
-== Creating a custom Dev Deployment options via user-defined YAMLs
+== Creating custom Dev Deployment options via user-defined YAMLs
 
-Custom Dev Deployment options give you complete control over how your business automation models deploy to Kubernetes or OpenShift clusters. Use custom Dev Deployment options when you need to match specific infrastructure requirements, comply with organizational standards, or Support unique deployment scenarios.
+Custom Dev Deployment options give you complete control over how your business automation models deploy to Kubernetes or OpenShift clusters. Use custom Dev Deployment options when you need to match specific infrastructure requirements, comply with organizational standards, or support unique deployment scenarios.
 
 Before creating your custom deployment option, understand the three key components used to create custom options:
 
 * Manifests: Standard Kubernetes YAML files that define your deployment resources.
 * Patches: JSON files that modify manifests dynamically at deploy time.
-* Descriptor: The option.json file that ties manifests and patches together.
+* Descriptor: The `option.json` file that ties manifests and patches together.
 
 
 === Setting up the directory structure
@@ -191,11 +190,11 @@ Business Service Project
 
 ==== Configuring the manifests (manifests/)
 
-Place standard Kubernetes resource YAML files in the manifests/ directory. Each file must contain exactly one resource. Multi-document YAML files with `---` separators are not supported.
+Place standard Kubernetes resource YAML files in the `manifests/` directory. Each file must contain exactly one resource. Multi-document YAML files with `---` separators are not supported.
 
 You can include xref:#token_interpolation[token interpolation] expressions in manifests using the `${{ }}` format. {CANVAS} replaces these tokens with actual values at deploy time. Keep manifests free of tokens when possible. Use JSON Patches to inject dynamic values instead. This approach lets you use the same manifests for standalone Kubernetes deployments outside {CANVAS}.
 
-.Deployment Manifest example:
+.Deployment manifest example
 
 [source,yaml]
 ----
@@ -271,16 +270,16 @@ Each patch file contains operations that tell {CANVAS} what to change. For examp
 * Change the number of replicas
 * Inject authentication tokens
 
-JSON Patches follow the xref:https://datatracker.ietf.org/doc/html/rfc6902[RFC 6902] specification.
+JSON Patches follow the link:https://datatracker.ietf.org/doc/html/rfc6902[RFC 6902 specification].
 
-The path property uses xref:https://datatracker.ietf.org/doc/html/rfc6901[JSON Pointers] to specify where {CANVAS} applies the operation. Operations can include token interpolation expressions.
+The `path` property uses link:https://datatracker.ietf.org/doc/html/rfc6901[JSON Pointers (RFC 6901)] to specify where {CANVAS} applies the operation. Operations can include token interpolation expressions.
 
-The list of operations are:
+The supported operations are:
 
-* `add`: Adds a value at the specified path (use to add new fields or array elements)
-* `remove`: Removes the value at the specified path (use to delete fields)
-* `replace`: Replaces the value at the specified path (use to change existing values)
-* `test`: Tests that a value matches (use as a filter—{CANVAS} applies patches only to manifests that pass all test operations)
+* `add`: Adds a value at the specified path (use to add new fields or array elements).
+* `remove`: Removes the value at the specified path (use to delete fields).
+* `replace`: Replaces the value at the specified path (use to change existing values).
+* `test`: Tests that a value matches (use as a filter—{CANVAS} applies patches only to manifests that pass all test operations).
 
 
 .Baseline deployment patch example
@@ -347,7 +346,7 @@ This patch adds a DMN Form Webapp sidecar container to the Deployment:
 ]
 ----
 
-==== Configuring the Option Descriptor  (option.json)
+==== Configuring the Option Descriptor (option.json)
 
 The `option.json` file is the central configuration for your deployment option. It defines:
 
@@ -364,52 +363,52 @@ The `option.json` file is the central configuration for your deployment option. 
 |`specVersion`
 |string
 |Yes
-|The version of the Dev Deployment option specification (currently `0.1`)
+|The version of the Dev Deployment option specification (currently `0.1`).
 
 |`name`
 |string
 |Yes
-|Readable name displayed in the Deploy dropdown
+|Readable name displayed in the Deploy dropdown.
 
 |`description`
 |string
 |Yes
-|Readable description of the deployment option
+|Readable description of the deployment option.
 
 |`baselineManifests`
 |string[]
 |Yes
-|List of manifest file paths (relative to the `option.json` directory) that {CANVAS} always deploys
+|List of manifest file paths (relative to the `option.json` directory) that {CANVAS} always deploys.
 
 |`baselinePatches`
 |object
 |No
-|Map of manifest filenames to arrays of patch file paths that {CANVAS} always applies
+|Map of manifest filenames to arrays of patch file paths that {CANVAS} always applies.
 
 |`parameters`
 |object
 |No
-|Map of parameter IDs to parameter definitions (see Parameter Types)
+|Map of parameter IDs to parameter definitions (see parameter types below).
 
 |`eligibleAuthProviderIds`
 |string[]
 |No
-|List of auth provider IDs for which this option is available. Valid values: `openshift`, `kind`, `minikube`, `kubernetes-cloud`. When omitted or empty, the option appears for all providers
+|List of auth provider IDs for which this option is available. Valid values: `openshift`, `kind`, `minikube`, `kubernetes-cloud`. When omitted or empty, the option appears for all providers.
 
 |`uploadServiceUrlTemplate`
 |string
 |No
-|URL template for the upload service endpoint, supports token interpolation
+|URL template for the upload service endpoint; supports token interpolation.
 
 |`healthStatusUrlTemplate`
 |string
 |No
-|URL template for the health check endpoint, supports token interpolation
+|URL template for the health check endpoint; supports token interpolation.
 
 |`deploymentAccessUrlTemplate`
 |string
 |No
-|URL template for the user-facing application URL, supports token interpolation
+|URL template for the user-facing application URL; supports token interpolation.
 |===
 
 .Example:
@@ -452,10 +451,9 @@ The `option.json` file is the central configuration for your deployment option. 
 
 Parameters enable users to customize deployments during creation. {CANVAS} displays appropriate input controls for each parameter type in the deployment dialog.
 
-.Text Parameter
+.Text parameter
 
 Provides free-form text input for values such as Docker image URLs or commands. Use text parameters when users need to specify custom strings that vary between deployments.
-
 
 For example,
 
@@ -473,14 +471,13 @@ For example,
 }
 ----
 
-
 * `defaultValue`: The default text value (can include token interpolation)
 * `patches`: Patches to apply when using this parameter
 * `addManifests`: (Optional) Additional manifests to include
 
-.Number Parameter
+.Number parameter
 
-Provides numeric input field. Use the number parameters for numeric values like ports, replica counts, or memory limits.
+Provides a numeric input field. Use number parameters for numeric values such as ports, replica counts, or memory limits.
 
 For example,
 
@@ -499,15 +496,13 @@ For example,
 }
 ----
 
-
 * `defaultValue`: The default numeric value
 * `patches`: Patches to apply when using this parameter
 * `addManifests`: (Optional) Additional manifests to include
 
+.Boolean parameter
 
-.Boolean Parameter
-
-Provides checkbox toggle. Use boolean parameters for simple on/off settings like enabling debug mode or verbose logging.
+Provides a checkbox toggle. Use boolean parameters for simple on/off settings such as enabling debug mode or verbose logging.
 
 For example,
 
@@ -525,14 +520,13 @@ For example,
 }
 ----
 
-
 * `defaultValue`: `true` or `false` (when `true`, {CANVAS} applies associated patches and includes additional manifests)
 * `patches`: Patches to apply when parameter is true
 * `addManifests`: (Optional) Additional manifests to include when parameter is true
 
-.Choice Parameter
+.Choice parameter
 
-Provides enable/disable toggle. When enabled, {CANVAS} conditionally applies associated patches and includes additional manifests.
+Provides an enable/disable toggle. When enabled, {CANVAS} conditionally applies associated patches and includes additional manifests.
 
 For example,
 
@@ -551,16 +545,13 @@ For example,
 }
 ----
 
-
 * `defaultValue`: `"enabled"` or `"disabled"`
 * `maybeApplyPatches`: Patches {CANVAS} applies only when enabled
 * `maybeAddManifests`: Additional manifests included only when enabled
 
-
 ===== Using `addManifests` with parameters
 
-Use `addManifests` when a parameter must conditionally deploy additional Kubernetes resources (such as a separate Service, Ingress, or ConfigMap) that don't exist in the baseline manifests.
-
+Use `addManifests` when a parameter must conditionally deploy additional Kubernetes resources (such as a separate Service, Ingress, or ConfigMap) that do not exist in the baseline manifests.
 For example:
 
 [source,json]
@@ -625,13 +616,13 @@ https://${{ $.devDeployment.resources.Route['${{ $.devDeployment.uniqueName }}']
 [#token_interpolation]
 === Token Interpolation
 
-Tokens allow you to inject dynamic values into manifests at deployment time. Define a token using the `${{ }}` syntax and provide a JSON Path expression (following xref:https://datatracker.ietf.org/doc/html/rfc9535[RFC 9535]) that identifies the value to insert. 
+Tokens allow you to inject dynamic values into manifests at deployment time. Define a token using the `${{ }}` syntax and provide a JSON Path expression (following link:https://datatracker.ietf.org/doc/html/rfc9535[RFC 9535]) that identifies the value to insert.
 
 For example, `${{ $.devDeployment.uniqueName }}` resolves to the actual deployment name, such as `dev-deployment-abc123`.
 
 During deployment, {CANVAS} resolves each token and replaces it with the corresponding value.
 
-Tokens can contain other tokens (Nested tokens). {CANVAS} resolves them from inside out (maximum depth: 50).
+Tokens can contain other tokens (nested tokens). {CANVAS} resolves them from the inside out (maximum depth: 50).
 
 .Example of nested token resolution
 [source]
@@ -730,16 +721,16 @@ ${{ $.devDeployment.resources.Route['${{ $.devDeployment.uniqueName }}'].status.
 ${{ $.devDeployment.resources.Ingress['${{ $.devDeployment.uniqueName }}'].status.loadBalancer.ingress[0].hostname }}
 ----
 
+[#_bundling_custom_dev_deployments_with_accelerators]
 === Bundling Custom Dev Deployments with Accelerators
 
-Bundle your custom Dev Deployment options with accelerators to make them available automatically when developers apply the accelerator.
+Bundle your custom Dev Deployment options with Accelerators to make them available automatically when developers apply the Accelerator.
 
-For more information on configuring custom Accelerators, see xref:../../accelerators/custom-accelerators.adoc[Creating a custom Accelerator]. For more information on using Accelerators see xref:../../accelerators/using-accelerators-canvas.adoc[Using Accelerators in {CANVAS}].
-
+For more information on configuring custom Accelerators, see xref:../../accelerators/custom-accelerators.adoc[Creating a custom Accelerator]. For more information on using Accelerators, see xref:../../accelerators/using-accelerators-canvas.adoc[Using Accelerators in {CANVAS}].
 
 === Creating Dev Deployment options in a Business Service project
 
-You can create custom Dev Deployment options tailored to your Business Service project's specific requirements by defining user-defined YAML manifests and configuration files within your project structure.  To create a custom Dev Deployment option:
+You can create custom Dev Deployment options tailored to your Business Service project's specific requirements by defining user-defined YAML manifests and configuration files within your project structure. To create a custom Dev Deployment option:
 
 . Create the directory structure `.bamoe/dev-deployments/<option-name>/`.
 . Add Kubernetes resource YAML manifests to the `manifests/` subdirectory (one resource per file).
@@ -747,11 +738,11 @@ You can create custom Dev Deployment options tailored to your Business Service p
 . Create the `option.json` descriptor file that references manifests, patches, and defines configurable parameters and URL templates.
 . Commit the files to the project repository.
 
-When you open the Deploy dialog in {CANVAS}, displays custom options (filtered by the connected provider type).
+When you open the Deploy dialog in {CANVAS}, it displays the custom options (filtered by the connected provider type).
 
-=== Validating Dev Deployment
+=== Validating Dev Deployments
 
-{CANVAS} validates `option.json` files against a JSON schema derived from `TypeScript` type definitions. {CANVAS} displays validation errors in the Deploy dialog with specific error messages.
+{CANVAS} validates `option.json` files against a JSON schema derived from TypeScript type definitions. {CANVAS} displays validation errors in the Deploy dialog with specific error messages.
 
 Common validation errors include:
 
