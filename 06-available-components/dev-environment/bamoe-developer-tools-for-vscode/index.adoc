@@ -18,9 +18,104 @@ For more information, see the following sections.
 
 You can quickly scaffold a complete _Business Service_ project structure around your BPMN and DMN assets by applying built-in or custom Accelerators directly from the VS Code command palette. For more information, see xref:../../accelerators/using-accelerators-devtools.adoc[Available components → Accelerators → Using Accelerators in {DEV_TOOLS}].
 
-== Automatic SVG Generation on Save
+== Working with SVGs
 
-The {DEV_TOOLS} extension supports a feature to automatically generate an SVG when the developer saves changes to the workflow.
+The {DEV_TOOLS} extension can generate an SVG image of a BPMN diagram. The Dev UI uses these SVG files to display the process diagram, show the current process state during execution, and highlight active nodes and completed paths.
+
+You can generate the SVG manually by using a command, or automatically every time you save the BPMN file by using the extension settings. Generating the SVG automatically keeps it synchronized with the BPMN model, so you do not need to regenerate it manually before you commit your changes.
+
+[NOTE]
+====
+SVG generation is optional, but it is recommended for better process visualization in the Dev UI. SVG files are also generated during the build process when you run `mvn clean install` (or `gradle clean build` if you use Gradle). The generated SVG is placed in the same location, `src/main/resources/META-INF/processSVG/`.
+====
+
+=== How SVGs are used in {PRODUCT_SHORT}
+
+The SVG that you generate in {DEV_TOOLS} is a static graphical representation of a process. At runtime, the Process SVG add-on makes the SVG available to the {MANAGEMENT_CONSOLE} and to a REST API.
+
+==== Adding the Process SVG add-on
+
+To use SVGs in your _Business Service_, add the dependency for your runtime:
+
+[cols="1,2",options="header"]
+|===
+|Runtime |Dependency
+
+|Quarkus
+|`org.kie:kie-addons-quarkus-process-svg`
+
+|Spring Boot
+|`org.kie:kie-addons-springboot-process-svg`
+|===
+
+For the full dependency definitions, see xref:../../../12-reference/maven-repository-libraries.adoc#_workflows_quarkus_dev_testing[Workflows (Quarkus dev + testing)] and xref:../../../12-reference/maven-repository-libraries.adoc#_workflows_spring_boot_dev_testing[Workflows (Spring Boot dev + testing)].
+
+==== SVGs in the {MANAGEMENT_CONSOLE}
+
+The Process Diagram panel displays the Process diagram and the execution path of a Process Instance.
+
+* The execution path is displayed when the {MANAGEMENT_CONSOLE} finds the `.svg` resources by using the Process SVG add-on configuration.
+* If the add-on is not enabled for your _Business Service_, the {MANAGEMENT_CONSOLE} does not display the diagram panel.
+
+For more information, see xref:../../../10-managing-and-monitoring-business-services/consoles.adoc#_process_diagram_panel[Process Diagram panel].
+
+==== SVGs in the Process Svg Resource API
+
+The `kie-addons-quarkus-process-svg` dependency provides REST endpoints that return a graphical representation of a process in SVG format. The content type of the returned data is `image/svg+xml`.
+
+[cols="1,2,2",options="header"]
+|===
+|SVG variant |Endpoint |Description
+
+|Static
+|`GET /svg/processes/$\{processId}`
+|Returns the SVG of the Process Definition.
+
+|Dynamic
+|`GET /svg/processes/$\{processId}/instances/$\{processInstanceId}`
+|Returns the SVG of an active Process Instance, including information about the process execution. If the `processInstanceId` is not found, the SVG of the Process Definition is returned.
+|===
+
+For more information, see xref:../../../10-managing-and-monitoring-business-services/management-apis.adoc#_process_svg_resource_api[Process Svg Resource API].
+
+=== Commands for SVG management
+
+Use the *BAMOE Developer Tools: Generate BPMN Editor preview SVG* command in the VS Code Command Palette to generate the SVG of the open BPMN file on demand.
+
+To generate an SVG manually:
+
+. Open your BPMN file in VS Code, for example `evaluation.bpmn`.
+. Open the Command Palette by pressing `Cmd+Shift+P` (Mac) or `Ctrl+Shift+P` (Windows/Linux).
+. Type `>svg` and select *BAMOE Developer Tools: Generate BPMN Editor preview SVG*.
+
+By default, the SVG is generated in `src/main/resources/META-INF/processSVG/`, for example `src/main/resources/META-INF/processSVG/evaluation.svg`.
+
+=== Settings for SVG management
+
+The following settings control when the SVG is generated and where it is stored:
+
+[cols="1,2",options="header"]
+|===
+|Setting |Description
+
+|`bamoe.bpmn.runOnSave`
+|Triggers SVG generation automatically when you save a BPMN file. Set it to `generateSvg` to generate, or regenerate, the `.svg` file that corresponds to the saved `.bpmn` file.
+
+|`kogito.bpmn.runOnSave`
+|Specifies the command that runs when you save a BPMN file. This is the same convention that Kogito-based editors use. Set it to `extension.ibm.bamoe.silentlyGenerateSvgBpmn` to generate the SVG automatically on save.
+
+|`kogito.bpmn.svgFilenameTemplate`
+|Defines the name of the generated SVG file. For example, `$\{fileBasenameNoExtension}.svg` names the SVG after the BPMN file.
+
+|`kogito.bpmn.svgFilePath`
+|Defines the folder where the generated SVG file is stored. For example, `$\{workspaceFolder}/src/main/resources/META-INF/processSVG/`.
+|===
+
+=== Generating SVGs automatically on save
+
+When SVG generation on save is enabled, saving a `.bpmn` file in VS Code automatically generates, or regenerates, its corresponding `.svg` file without any further user action. This keeps the SVG synchronized with the BPMN model in source control, and it lets CI pipelines, pre-commit hooks, or Git-based deployments rely on up-to-date SVGs.
+
+To generate the SVG automatically when you save changes to the workflow:
 
 . In {DEV_TOOLS}, select *Extensions* or press `Ctrl+Shift+X`.
 . Locate and right-click the *BAMOE Developer Tools* extension.
@@ -30,11 +125,22 @@ The {DEV_TOOLS} extension supports a feature to automatically generate an SVG wh
 +
 [source,json]
 ----
+"bamoe.bpmn.runOnSave": "generateSvg",
 "kogito.bpmn.runOnSave": "extension.ibm.bamoe.silentlyGenerateSvgBpmn",
 "kogito.bpmn.svgFilenameTemplate": "${fileBasenameNoExtension}.svg",
 "kogito.bpmn.svgFilePath": "${workspaceFolder}/src/main/resources/META-INF/processSVG/",
 ----
 . Select *Close Modal Editor* at the top right to close and save the changes.
+
+After you add these properties, saving a BPMN file generates its SVG in the folder defined by `kogito.bpmn.svgFilePath`, using the file name defined by `kogito.bpmn.svgFilenameTemplate`.
+
+=== Considerations for automatic SVG generation
+
+Performance::
+Generating the SVG on every save might affect performance for large diagrams. If this is a concern, do not set `bamoe.bpmn.runOnSave` or `kogito.bpmn.runOnSave`, and generate the SVG on demand by using the *BAMOE Developer Tools: Generate BPMN Editor preview SVG* command. A setting that limits automatic generation, for example to files smaller than a given size or by debouncing the generation, is a proposed enhancement and is not currently available.
+
+Status notification::
+A log or status notification after automatic generation, for example "SVG updated", to confirm whether the operation succeeded or failed, is a proposed enhancement and is not currently available. To confirm that the SVG is up to date, check the file in the folder defined by `kogito.bpmn.svgFilePath`.
 
 == DMN Editor
 In {DEV_TOOLS} you can consume DMN files in the following ways:
