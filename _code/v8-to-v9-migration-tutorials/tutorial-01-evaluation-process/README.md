@@ -291,39 +291,9 @@ Expected output:
 
 ### Step 8: Generate SVG from BPMN
 
-**Generate Process Diagram for Dev UI**
+BAMOE can automatically generate SVG diagrams from your BPMN files for visualization in the Dev UI.
 
-BAMOE can automatically generate SVG diagrams from your BPMN files for visualization in the Dev UI. This is useful for seeing the process flow and current state during execution.
-
-**Using BAMOE Developer Tools:**
-
-1. Open your BPMN file in VS Code (e.g., `evaluation.bpmn`)
-2. Open Command Palette: `Cmd+Shift+P` (Mac) or `Ctrl+Shift+P` (Windows/Linux)
-3. Type: `>svg` and select **"BAMOE Developer Tools: Generate BPMN Editor preview SVG"**
-4. The SVG will be automatically generated
-
-**Generated Location:**
-```
-src/main/resources/META-INF/processSVG/evaluation.svg
-```
-
-**What This Provides:**
-- Visual process diagram in Dev UI
-- Shows current process state during execution
-- Highlights active nodes and completed paths
-- Helps with debugging and monitoring
-
-**Alternative: Automatic Generation**
-
-SVG files are also automatically generated during the build process when you run `mvn clean install`. The generated SVG will be placed in the same location.
-
-If you are using Gradle, use the following command:
-
-```bash
-gradle clean build
-```
-
-**Note:** SVG generation is optional but highly recommended for better process visualization in Dev UI.
+For detailed instructions on how to generate process SVGs manually or configure automatic SVG generation on save, see [BAMOE Developer Tools for VS Code - Working with SVGs](https://www.ibm.com/docs/en/ibamoe/9.7.x?topic=dev-environment-bamoe-developer-tools-vscode#_working_with_svgs).
 
 ### Step 9: Generate Forms
 

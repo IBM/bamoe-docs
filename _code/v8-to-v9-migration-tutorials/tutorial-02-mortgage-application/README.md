@@ -506,7 +506,7 @@ Listening on: http://localhost:8080
 
 ### Step 11: Generate Process SVG (Optional)
 
-To generate an SVG preview of your BPMN process, open the BPMN file in VS Code and type `>svg` in the command palette, then select **"BAMOE Developer Tools: Generate BPMN Editor preview SVG"**.
+To generate an SVG preview of your BPMN process, see [BAMOE Developer Tools for VS Code - Working with SVGs](https://www.ibm.com/docs/en/ibamoe/9.7.x?topic=dev-environment-bamoe-developer-tools-vscode#_working_with_svgs).
 
 ### Step 12: Access the Application
 

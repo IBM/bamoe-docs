@@ -26,7 +26,7 @@ You can generate the SVG manually by using a command, or automatically every tim
 
 [NOTE]
 ====
-SVG generation is optional, but it is recommended for better process visualization in the Dev UI. SVG files are also generated during the build process when you run `mvn clean install` (or `gradle clean build` if you use Gradle). The generated SVG is placed in the same location, `src/main/resources/META-INF/processSVG/`.
+SVG generation is optional, but it is recommended for better process visualization in the Dev UI. SVG files are also generated during the build process when you run `mvn clean install` (or `gradle clean build` if you use Gradle). The generated SVG is placed in the default directory: `src/main/resources/META-INF/processSVG/`.
 ====
 
 === How SVGs are used in {PRODUCT_SHORT}
@@ -52,10 +52,15 @@ For the full dependency definitions, see xref:../../../12-reference/maven-reposi
 
 ==== SVGs in the {MANAGEMENT_CONSOLE}
 
-The Process Diagram panel displays the Process diagram and the execution path of a Process Instance.
+The Process Diagram panel displays the process diagram and the execution path of a Process Instance.
 
-* The execution path is displayed when the {MANAGEMENT_CONSOLE} finds the `.svg` resources by using the Process SVG add-on configuration.
+* The execution path is displayed when the {MANAGEMENT_CONSOLE} locates the `.svg` resources exposed by the Process SVG add-on.
 * If the add-on is not enabled for your _Business Service_, the {MANAGEMENT_CONSOLE} does not display the diagram panel.
+
+[NOTE]
+====
+Highlighting of active nodes and paths in the Process Diagram panel does not work with SVGs generated using the classic BPMN Editor.
+====
 
 For more information, see xref:../../../10-managing-and-monitoring-business-services/consoles.adoc#_process_diagram_panel[Process Diagram panel].
 
@@ -76,7 +81,21 @@ The `kie-addons-quarkus-process-svg` dependency provides REST endpoints that ret
 |Returns the SVG of an active Process Instance, including information about the process execution. If the `processInstanceId` is not found, the SVG of the Process Definition is returned.
 |===
 
+[NOTE]
+====
+The `/svg/processes/*` endpoints are associated with the `pim:update`, `process-definitions:execute`, and `process-instances:view` permissions. When startup validation is enabled in a Quarkus-based service, the Role-Based Access Control (RBAC) add-on validates that the security for this route is correctly configured for the user's role.
+====
+
 For more information, see xref:../../../10-managing-and-monitoring-business-services/management-apis.adoc#_process_svg_resource_api[Process Svg Resource API].
+
+==== Programmatic SVG retrieval
+
+If you embed the graphical editors into your own custom applications using the BAMOE Canvas/Editor libraries, you can retrieve the diagram dynamically.
+
+[NOTE]
+====
+The BAMOE Canvas/Editor libraries API provides a programmatic `getPreview()` method which resolves to the SVG string of the current diagram. For more information, see xref:../editors-libraries.adoc[BAMOE Canvas/Editor libraries].
+====
 
 === Commands for SVG management
 
