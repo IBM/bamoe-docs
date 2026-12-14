@@ -2,35 +2,142 @@
 include::../_partials/attributes.adoc[]
 include::../_styles/images.adoc[]
 
+{PRODUCT_SHORT} Workflows are defined as BPMN 2.0 models, authored in the BPMN Editor in {CANVAS} or {DEV_TOOLS}. For step-by-step authoring instructions, see xref:../08-developing-stateful-workflows/authoring-workflows.adoc[Authoring Workflows with BPMN].
+
+[#supported-bpmn-elements]
 == Supported BPMN elements
 
-All BPMN elements that go through an idle state are supported.
+The following tables are the catalog of BPMN elements, grouped by family. The descriptions of standard BPMN elements follow the general BPMN 2.0 definitions. For restrictions that apply to listed elements, see xref:bpmn.adoc#support-notes[Support notes and restrictions].
 
-[%header,cols="3"]
+[#bpmn-events]
+=== Events
+
+[%header,cols="4"]
 |===
 ^|Element 
 ^|Type 
 ^|Description 
+^|More information
 
-|Intermediate Message | Event | Causes idle time until a message is provided
-|Intermediate Signal | Event | Causes idle time until a signal is provided
-|Intermediate Timer  | Event | Causes idle time until the timer times out
-|User Task node | Activity | Calls User Tasks subsystem and waits until a human completes the task
-|User Task Notification | HT Event | Notifies HT
-|User Task Deadline  | HT Event | Deadline notifications
-|Boundary Event Message   | Event | Causes a branch in a path of an ongoing activity execution when a message reaches it (might cancel or not)
-|Boundary Event Signal  | Event | Causes a branch in a path of an ongoing activity execution when a signal reaches it (might cancel or not)
-|Boundary Event Timer  | Event | Causes a branch in a path of an ongoing activity execution when a timer times out (might cancel or not)
-|Start Event Message  | Event | Starts an execution of a workflow when a message reaches the engine
-|Start Event Signal  | Event | Starts an execution of a workflow when a signal reaches the engine
-|Event Gateway  | Event | Causes several events to be waited on simultaneously
-|Ad-hoc Tasks  | Activity | Allows triggering tasks when there is no incoming connection
-|Ad-hoc Subprocess  | Event | Allows triggering a subprocess when there is no incoming connection to a subprocess
-|Call Activity | Activity | Calls a reusable sub-process external to the current process definition. The called element can be a static process ID or a runtime expression using the `#{variable_name}` syntax, where the sub-process to invoke is resolved from a process variable at runtime.
+|Start Event | Event | Starts an execution of a workflow. For non-flexible processes, an empty POST request to the process endpoint triggers the start node. | xref:../08-developing-stateful-workflows/process-api.adoc[Process API]
+|Message Start Event | Event | Starts an execution of a workflow when a message reaches the engine. | xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events]
+|Signal Start Event | Event | Starts an execution of a workflow when a signal reaches the engine. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#events-timers[Authoring Workflows → Events and timers]
+|Message Intermediate Catch Event | Event | Causes idle time until a message is provided. | xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events]
+|Message Intermediate Throw Event | Event | Publishes a message when the throw event node is reached during process execution. | xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events]
+|Signal Intermediate Catch Event | Event | Causes idle time until a signal is provided. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#events-timers[Authoring Workflows → Events and timers]
+|Timer Intermediate Catch Event | Event | Causes idle time until the timer times out. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#events-timers[Authoring Workflows → Events and timers]
+|Message Boundary Event | Event | Causes a branch in a path of an ongoing activity execution when a message reaches it (might cancel or not). | xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events]
+|Signal Boundary Event | Event | Causes a branch in a path of an ongoing activity execution when a signal reaches it (might cancel or not). | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#events-timers[Authoring Workflows → Events and timers]
+|Timer Boundary Event | Event | Causes a branch in a path of an ongoing activity execution when a timer times out (might cancel or not). | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#events-timers[Authoring Workflows → Events and timers]
+|Error Boundary Event | Event | Catches an error raised by the activity it is attached to. For example, it can catch the runtime exception raised when a Call Activity cannot find a deployed sub-process matching the resolved ID. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#dynamic-call-activity[Authoring Workflows → Calling sub-processes dynamically]
+|End Event | Event | Marks the end of a workflow. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#bpmn-elements[Authoring Workflows → Define Workflow elements]
+|Message End Event | Event | Sends a final message when the Process Instance completes. | xref:../08-developing-stateful-workflows/event-driven-workflow.adoc[Working with Events]
+|===
+
+[#bpmn-activities]
+=== Activities and Tasks
+
+[%header,cols="4"]
+|===
+^|Element 
+^|Type 
+^|Description 
+^|More information
+
+|User Task | Activity | Calls the User Tasks subsystem and waits until a human completes the task. | xref:../08-developing-stateful-workflows/user-tasks.adoc[User Tasks API]
+|User Task Notification | User Task event | Notification related to a User Task. | xref:../08-developing-stateful-workflows/overview.adoc#jobs-service[Jobs Service subsystem], xref:../08-developing-stateful-workflows/event-driven-workflow.adoc#event-listener-lifecycle[Event Listener Lifecycle]
+|User Task Deadline | User Task event | Deadline related to a User Task. | xref:../08-developing-stateful-workflows/event-driven-workflow.adoc#event-listener-lifecycle[Event Listener Lifecycle], xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#business-calendars[Business calendars]
+|Script Task | Activity | Executes a script that can access and modify process variables. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#script-tasks[Authoring Workflows → Using Script Tasks]
+|Service Task | Activity | Invokes a service. You can record the input and output data of Service Tasks. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#recording-service-task-io[Authoring Workflows → Recording input and output data for Service Tasks]
+|Business Rule Task | Activity | Invokes a Decision (DMN) or a set of Rules (DRL) and uses the result as the task output. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#business-rule-task[Authoring Workflows → Invoking a Decision from a Workflow]
+|REST Service Call Task | Activity (custom task) | Calls an external REST service. | xref:../08-developing-stateful-workflows/work-item-handler-library/WIH-rest-service-call-task.adoc[REST Service Call Task WorkItemHandler]
+|Gen AI Task | Activity (custom task) | Connects to an AI provider with a prompt that supports variable interpolation. | xref:../11-integrating-with-ai/custom-generative-ai-task.adoc[Using Gen AI tasks in Workflows]
+|AI Agent Task | Activity (custom task) | Connects to an AI provider at runtime. | xref:../11-integrating-with-ai/ai-agent-task.adoc[Using AI Agent tasks in Workflows (Tech Preview)]
+|Custom Work Item | Activity (custom task) | A task backed by a custom WorkItemHandler that you implement and register. | xref:../08-developing-stateful-workflows/extending-workflow-engine.adoc#custom-wih[Extending the Workflow Engine → Creating a custom WorkItemHandler]
+|Ad-hoc Task | Activity | Allows triggering tasks when there is no incoming connection. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#case-management[Authoring Workflows → Flexible processes]
+|Milestone | Activity (custom task) | Represents a single point of achievement within a Process Instance. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#case-management[Authoring Workflows → Flexible processes]
+|===
+
+[#bpmn-subprocesses]
+=== Sub-processes and Call Activities
+
+[%header,cols="4"]
+|===
+^|Element 
+^|Type 
+^|Description 
+^|More information
+
+|Embedded Subprocess | Sub-process | Groups activities in a sub-process that remains part of the current process definition. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#sub-processes[Authoring Workflows → Sub-processes]
+|Ad-hoc Subprocess | Sub-process | Allows triggering a subprocess when there is no incoming connection to a subprocess. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#case-management[Authoring Workflows → Flexible processes]
+|Call Activity | Activity | Calls a reusable sub-process external to the current process definition. The called element can be a static process ID or a runtime expression using the `#{variable_name}` syntax, where the sub-process to invoke is resolved from a process variable at runtime. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#dynamic-call-activity[Authoring Workflows → Calling sub-processes dynamically]
+|===
+
+[#bpmn-gateways]
+=== Gateways
+
+[%header,cols="4"]
+|===
+^|Element 
+^|Type 
+^|Description 
+^|More information
+
+|Exclusive Gateway | Gateway | Decision point in a workflow. Conditions on the outgoing connections determine the path taken. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#gateways-conditions[Authoring Workflows → Gateways and conditions]
+|Parallel Gateway | Gateway | Splits the flow into parallel paths, or waits for all incoming paths to arrive before continuing. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#gateways-conditions[Authoring Workflows → Gateways and conditions]
+|Event Gateway | Gateway | Causes several events to be waited on simultaneously. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#gateways-conditions[Authoring Workflows → Gateways and conditions]
+|===
+
+[#bpmn-structure-data]
+=== Flow, structure, and data
+
+[%header,cols="4"]
+|===
+^|Element 
+^|Type 
+^|Description 
+^|More information
+
+|Process Variable | Data | Passes information from node to node during the execution of a Process Instance. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#process-variables[Authoring Workflows → Property and variable management]
+|Data Object | Data | Specifies the flow of data in your workflow. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#process-variables[Authoring Workflows → Property and variable management]
+|Correlation | Data | Binds Process Instances to messages that contain specific property values. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#correlations[Authoring Workflows → Correlating message events to a process instance]
+|Lane | Structure | Organizes tasks by roles or departments. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#bpmn-elements[Authoring Workflows → Define Workflow elements]
+|Group and Text Annotation | Structure | Groups and annotates elements of the diagram. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#workflow-bpmn-editor[Authoring Workflows → The BPMN Editor]
+|===
+
+[#support-notes]
+=== Support notes and restrictions
+
+The following restrictions are documented for the elements listed in the previous tables. For the complete list of known issues, see xref:../01-release-notes/known-limitations.adoc[Known limitations].
+
+[%header,cols="3"]
+|===
+^|Element ^|Restriction ^|More information
+
+|Exclusive, Parallel, and Event Gateway conditions | DROOLS and MVEL expressions, and access to KIE Session values, are not supported in gateway conditions. | xref:../04-upgrading/upgrading-80x-current/05-00-upgrading-projects/05-04-upgrading-individual-assets.adoc#bpmn-and-drl[Upgrading individual assets → BPMN and DRLs]
+|Milestone | Milestones with conditional expressions are not supported. | xref:../04-upgrading/upgrading-80x-current/11-not-supported.adoc[Features not supported]
+|Ad-hoc Task, Ad-hoc Subprocess, Milestone | Flexible processes replace Case Management in v8. Full CMMN is not available, including case lifecycle operations (close, reopen, cancel, destroy), the case ID generator, case-specific events and listeners, and the per-case runtime strategy. | xref:../04-upgrading/upgrading-80x-current/11-not-supported.adoc[Features not supported]
+|Call Activity | Complex mathematical or boolean expressions, such as `#{a + b}`, are not supported in the `calledElement` field. All sub-processes that can be called dynamically must be deployed in the same application as the parent process. | xref:../08-developing-stateful-workflows/authoring-workflows.adoc#dynamic-call-activity[Authoring Workflows → Calling sub-processes dynamically]
+|Timer Intermediate Catch Event, Timer Boundary Event | When you configure several timer events in the same BPMN file, the BPMN Editor can reset the settings of the first timer. | xref:../01-release-notes/known-limitations.adoc[Known limitations]
+|===
+
+[#expression-languages]
+=== Expression languages
+
+The expression language depends on where the expression is used.
+
+[%header,cols="3"]
+|===
+^|Where ^|Language ^|Notes
+
+|Gateway conditions | Java | DROOLS and MVEL expressions are not supported. See xref:bpmn.adoc#support-notes[Support notes and restrictions].
+|Script Task | FEEL and Java | Scripts can access and modify process variables. See xref:../08-developing-stateful-workflows/authoring-workflows.adoc#script-tasks[Authoring Workflows → Using Script Tasks].
+|Call Activity `calledElement` | `#{variable_name}` process variable expression | A {PRODUCT_SHORT}/Kogito extension. See xref:bpmn.adoc#bpmn-extensions[BPMN extensions and metadata attributes].
 |===
 
 For more information about BPMN, see the https://www.omg.org/spec/BPMN/2.0/About-BPMN[Business Process Model and Notation (BPMN) specification].
 
+[#bpmn-extensions]
 == BPMN extensions and metadata attributes
 
 {PRODUCT_SHORT} provides extensions and metadata attributes that enhance standard BPMN models with additional runtime capabilities.
@@ -46,3 +153,4 @@ For more information, see xref:../08-developing-stateful-workflows/authoring-wor
 You can use the `recordArgs` metadata attribute (`<drools:metaData name="recordArgs">`) on Service Tasks and Processes to control the recording of input and output data values for Service Tasks. 
 
 For more information, see xref:../08-developing-stateful-workflows/authoring-workflows.adoc#recording-service-task-io[Authoring Workflows → Recording input and output data for Service Tasks].
+

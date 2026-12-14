@@ -7,7 +7,7 @@ This section describes how to create your BPMN workflows and configure your work
 [#workflow-bpmn-editor]
 == Authoring Workflow with the BPMN Editor
 
-Since version {VERSION_930}, {PRODUCT_SHORT} includes a new fully featured BPMN Editor, bringing faster startup times and backward compatibility with the BPMN Editor (classic). Both BPMN Editors are available on {CANVAS}, {DEV_TOOLS}, and as a standalone JavaScript library.
+{PRODUCT_SHORT} includes a new fully featured BPMN Editor, bringing faster startup times and backward compatibility with the BPMN Editor (classic). Both BPMN Editors are available on {CANVAS}, {DEV_TOOLS}, and as a standalone JavaScript library. For more information about the standalone library, see xref:../06-available-components/dev-environment/editors-libraries.adoc[BPMN and DMN Editors standalone JavaScript libraries].
 
 NOTE: The BPMN Editor is fully compatible with BPMN models created in {PRODUCT_SHORT} {VERSION_80X}, including Work Item Definition (WID) files.
 
@@ -29,21 +29,7 @@ image::workflow/bpmn-editor-main-page.png[]
 Developing Workflows through BPMN files is a complex subject and has many intricacies that are beyond the scope of this document.
 For more information, see BPMN-specific material, such as the https://www.omg.org/spec/BPMN/2.0.2/PDF[Business Process Model And Notation (BPMN) specification].
 
-== Invoking a Decision from a Workflow
-
-A common use case for a Workflow is to invoke Decisions as part of its logic.
-In your workflow, create a new Task node, and once placed in the editor, change its type to Business Rule task.
-
-.Node palette open for Task nodes inside the BPMN Editor
-image::workflow/decision-task.png[width=360]
-
-In the *Properties* panel under the *Implementation* section, choose between DRL or DMN. Select the file that contains the required decision DMN; the model namespace and name are completed automatically, as shown in this example:
-
-.Properties panel for a Business Rule Task inside a Workflow
-image::workflow/decision-in-workflow-props.png[width=360]
-
-When your Workflow executes, this Decision will be invoked with the input parameters you specified, passed to the Business Rule task.
-The result of the Decision will be the output of the Business Rule task.
+To check which BPMN elements are documented in this guide and where to find more information about each of them, see xref:../12-reference/bpmn.adoc[Reference → Business Process Model and Notation (BPMN)].
 
 == Process Properties
 
@@ -69,6 +55,7 @@ Specifies whether your process is ad-hoc (see xref:#case-management[Case Managem
 *SLA Due Date*::
 A date within which the process must be completed, taking into account a business calendar of work time (see xref:extending-workflow-engine.adoc#business-calendars[Extending the Workflow Engine → Business calendars]).
 
+[#process-variables]
 == Property and variable management
 You can manage all custom properties for your BPMN workflow using the Global Properties Management dialog.
 
@@ -88,8 +75,9 @@ The ID and name of the variable, which can be referenced via scripts or the inpu
 Data type::
 A Java type.
 
-During migration, the state is preserved and Process and Task variables, Jobs schedules, and SLAs remain unchanged.
+Process Variables are read and written through the input and output data mappings of activities, and can be referenced from scripts and condition expressions. Data Objects, available in the Node palette, specify the flow of data in your workflow. For restrictions that affect variable types and initial values (for example, raw `List` types and omitted optional values), see xref:../04-upgrading/upgrading-80x-current/11-not-supported.adoc[Features not supported in {PRODUCT_SHORT} {VERSION}].
 
+[#bpmn-elements]
 == Define Workflow elements
 
 The following top level elements can be dragged out of the Node palette to define your workflow:
@@ -126,7 +114,61 @@ Each top level element you can create from the toolbar has variants that you can
 .Element menu
 image::workflow/task-element-menu.png[width=360]
 
-For the conformance level of BPMN elements, see xref:../12-reference/bpmn.adoc[Reference → Business Process Model and Notation (BPMN)]
+For the list of BPMN elements documented in this guide, grouped by family, see xref:../12-reference/bpmn.adoc#supported-bpmn-elements[Reference → Supported BPMN elements]. The following sections describe how to use each family of elements.
+
+[#events-timers]
+== Events and timers
+
+Start, intermediate, boundary, and end events are dragged out of the Node palette. After placing an event, use the element menu to select its variant, such as message, signal, or timer.
+
+Message events::
+Message events are connected to external event sources through the Messaging add-on, and use Correlations to route a message to a specific Process Instance. For more information, see xref:event-driven-workflow.adoc[Working with Events] and xref:#correlations[Correlating message events to a process instance].
+
+Signal events::
+For processes that have signal start events or intermediate signal events, code generation creates REST endpoints that signal a process container or a specific Process Instance. For more information, see xref:process-api.adoc[The Process API].
+
+Timer events::
+Timers, such as those from boundary events, SLA, or throw events, are handled by the embedded Jobs Service subsystem. For more information, see xref:overview.adoc#jobs-service[The embedded Jobs Service subsystem]. To make timers and deadlines follow working hours and holidays, see xref:extending-workflow-engine.adoc#business-calendars[Extending the Workflow Engine → Business calendars].
+
+NOTE: When you configure several Timer events in the same BPMN file, review the timer-related entry in xref:../01-release-notes/known-limitations.adoc[Known limitations].
+
+[#gateways-conditions]
+== Gateways and conditions
+
+Gateways, drawn as diamonds, are the decision and synchronization points of a workflow. The variant of a gateway, for example exclusive, parallel, or event-based, is selected from the element menu after placing the gateway.
+
+The conditions on the connections that leave a gateway are written as Java expressions. For the supported expression languages and the restrictions that apply to gateway conditions, see xref:../12-reference/bpmn.adoc#expression-languages[Reference → Expression languages].
+
+NOTE: Do not switch between the BPMN Editor and BPMN Editor (classic) for the same file. Gateway conditional expressions can be lost. For more information, see xref:../01-release-notes/known-limitations.adoc[Known limitations].
+
+[#business-rule-task]
+== Invoking a Decision from a Workflow
+
+A common use case for a Workflow is to invoke Decisions as part of its logic.
+In your workflow, create a new Task node, and once placed in the editor, change its type to Business Rule task.
+
+.Node palette open for Task nodes inside the BPMN Editor
+image::workflow/decision-task.png[width=360]
+
+In the *Properties* panel under the *Implementation* section, choose between DRL or DMN. Select the file that contains the required decision DMN; the model namespace and name are completed automatically, as shown in this example:
+
+.Properties panel for a Business Rule Task inside a Workflow
+image::workflow/decision-in-workflow-props.png[width=360]
+
+When your Workflow executes, this Decision will be invoked with the input parameters you specified, passed to the Business Rule task.
+The result of the Decision will be the output of the Business Rule task.
+
+[#sub-processes]
+== Sub-processes and Call Activities
+
+Embedded subprocess::
+A subprocess that remains part of the current process definition. Drag it out of the Node palette and place the activities it contains inside it.
+
+Call Activity::
+A call to a reusable process that is external to the current process definition. The called element can be a static process ID or resolved at runtime. For more information, see xref:#dynamic-call-activity[Calling sub-processes dynamically]. To reference sub-processes defined in a different project, see xref:extending-workflow-engine.adoc#subprocess-project[Using sub-processes from a different project].
+
+Ad-hoc subprocess::
+A subprocess that can be triggered when there is no incoming connection. For more information, see xref:#case-management[Using Flexible processes for Case Management].
 
 [#dynamic-call-activity]
 == Calling sub-processes dynamically
@@ -202,7 +244,7 @@ The following expression formats are supported in the *Called Element* field:
 |Static call — existing behavior, unchanged.
 |===
 
-NOTE: Complex mathematical or boolean expressions (e.g., `#{a + b}`) are not supported in this context.
+For the restrictions that apply to Call Activity expressions, see xref:../12-reference/bpmn.adoc#support-notes[Reference → Support notes and restrictions].
 
 === Error behavior
 
@@ -225,6 +267,7 @@ IMPORTANT: All sub-processes that may be called dynamically must be deployed in 
 
 For guidance on migrating {PRODUCT_SHORT} v8 BPMN files that use this syntax, see xref:../04-upgrading/upgrading-80x-current/05-00-upgrading-projects/05-04-upgrading-individual-assets.adoc#dynamic-call-activity-migration[Upgrading individual assets → Dynamic Call Activity].
 
+[#script-tasks]
 == Using Script Tasks
 
 Script tasks are automated activities in BPMN workflows that execute scripts written in different script languages. FEEL and Java are supported for script tasks. They allow you to perform custom logic, manipulate process variables, perform calculations, or execute any custom code within your workflow without requiring external services or user interaction.
@@ -403,7 +446,7 @@ image::workflow/adhoc-proc-props.png[Ad-hoc process properties,width=360]
 
 === Ad-hoc subprocesses
 
-An ad-hoc subprocess is similar to a Stage in Case Management. It contains embedded inner activities and is itself part of another process. It is a standard BPMN component and therefore supported by {PRODUCT_SHORT}.
+An ad-hoc subprocess is similar to a Stage in Case Management. It contains embedded inner activities and is itself part of another process. For the restrictions that apply to flexible processes, see xref:../12-reference/bpmn.adoc#support-notes[Reference → Support notes and restrictions].
 
 image::workflow/adhoc-sub-proc.png[Ad-hoc subprocess,width=240]
 
@@ -428,6 +471,7 @@ A REST API request can serve as a signal event to trigger Milestones or to creat
 
 An example application `flexible-process-quarkus` can be found in xref:../05-getting-started/examples.adoc[Example Business Service projects]. This example shows the use of flexible processes to implement a Case Management scenario using ad-hoc subprocesses, Milestones, and a DMN Business Rule Task.
 
+[#correlations]
 == Correlating message events to a process instance
 
 Correlations are used when multiple process instances are running concurrently and only one specific instance needs to be notified. Using a correlation you can bind process instances to messages that contain specific property values.
