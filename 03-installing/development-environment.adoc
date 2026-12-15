@@ -180,13 +180,28 @@ Using the internal IP/DNS services will not work.
 
 One of the important environment variable to consider when deploying {CANVAS} is `KIE_SANDBOX_DEV_DEPLOYMENT_BASE_IMAGE_URL`. It points to a container image that is used when creating a Dev Deployment.
 
-By default, {CANVAS} is configured to fetch this image from https://quay.io/bamoe/canvas-dev-deployment-base:{BOM_VERSION}[https://quay.io/bamoe/canvas-dev-deployment-base:{BOM_VERSION}].
+When you create a Dev Deployment in {CANVAS}, by default it is configured to fetch the JDK 25 version of the image from https://quay.io/bamoe/canvas-dev-deployment-base:{BOM_VERSION}[https://quay.io/bamoe/canvas-dev-deployment-base:{BOM_VERSION}].
 
-If you are installing {CANVAS} in an air-gapped environment, you will need to configure `KIE_SANDBOX_DEV_DEPLOYMENT_BASE_IMAGE_URL` to point to an image in a registry where the Cloud providers used by {CANVAS} users can access it.
+The `-jdk21` images remain supported and you can override the following Canvas environment variables in the chart values (`canvas.env`), using the `-jdk21` tags. 
 
-For example, imagine a user is creating Dev Deployments for Decisions on {CANVAS} to a local Kubernetes they have installed on their machine, for example Kind or Minikube.
-This local Kubernetes instance must be able to download the image configured in `KIE_SANDBOX_DEV_DEPLOYMENT_BASE_IMAGE_URL`.
-The same is true for remote Kubernetes and OpenShift instances that the users of {CANVAS} will configure to create their Dev Deployments for Decisions.
+[source,yaml,subs="attributes+"]
+----
+canvas:
+  env:
+    - name: KIE_SANDBOX_EXTENDED_SERVICES_URL
+      value: "http://127.0.0.1:21345"
+    - name: KIE_SANDBOX_CORS_PROXY_URL
+      value: "http://127.0.0.1:8081"
+    - name: KIE_SANDBOX_DEV_DEPLOYMENT_BASE_IMAGE_URL
+      value: "quay.io/bamoe/canvas-dev-deployment-base:9.x-jdk21"
+    - name: KIE_SANDBOX_DEV_DEPLOYMENT_QUARKUS_BLANK_APP_IMAGE_URL
+      value: "quay.io/bamoe/canvas-dev-deployment-quarkus-blank-app:9.x-jdk21"
+----
+
+NOTE: Because Helm replaces lists instead of merging them, repeat the two default entries.
+
+If you are installing {CANVAS} in an air-gapped environment, configure `KIE_SANDBOX_DEV_DEPLOYMENT_BASE_IMAGE_URL` to point to an image in a registry that the Cloud providers used by {CANVAS} users can access.
+For example, if users create Dev Deployments for Decisions on {CANVAS} to a Kubernetes or OpenShift instance, whether local (such as Kind or Minikube) or remote, that instance must be able to download the image configured in `KIE_SANDBOX_DEV_DEPLOYMENT_BASE_IMAGE_URL`.
 For more information on deploying {CANVAS} in an air-gapped OpenShift environment, see xref:#air-gapped-canvas-deployment[Deploy {CANVAS} in an air-gapped OpenShift environment].
 
 
@@ -217,7 +232,6 @@ docker compose up
 == Install {CANVAS} in an air-gapped OpenShift environment
 
 If you are installing in an air-gapped OpenShift cluster and need to install the Dev Helm chart using images from the internal registry, you pull images from Quay.io, push them to the OpenShift internal registry, before deploying the environment components.
-
 
 . Log in to the OpenShift cluster using the OpenShift CLI.
 +
@@ -291,7 +305,7 @@ podman push $REGISTRY/$NAMESPACE/cors-proxy:{IMAGE_VERSION} --tls-verify=false
 +
 . Verify that the images are available in the internal registry.
 +
-[source,shell]
+[source,shell,subs="attributes+"]
 ----
 oc get imagestreams
 ----
@@ -300,9 +314,9 @@ oc get imagestreams
 [source,shell]
 ----
 NAME                IMAGE REPOSITORY                                                                                          TAGS             UPDATED
-canvas              default-route-openshift-image-registry.apps.example.com/bamoecanvas/canvas                                9.3.1-ibm-0006   2 minutes ago
-cors-proxy          default-route-openshift-image-registry.apps.example.com/bamoecanvas/cors-proxy                            9.3.1-ibm-0006   21 seconds ago
-extended-services   default-route-openshift-image-registry.apps.example.com/bamoecanvas/extended-services                     9.3.1-ibm-0006   About a minute ago
+canvas              default-route-openshift-image-registry.apps.example.com/bamoecanvas/canvas                                9.7.1-ibm-0002   2 minutes ago
+cors-proxy          default-route-openshift-image-registry.apps.example.com/bamoecanvas/cors-proxy                            9.7.1-ibm-0002   21 seconds ago
+extended-services   default-route-openshift-image-registry.apps.example.com/bamoecanvas/extended-services                     9.7.1-ibm-0002   About a minute ago
 ----
 +
 . Define environment variables for naming and labeling the resources.

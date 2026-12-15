@@ -7,7 +7,7 @@ include::../../../_styles/images.adoc[]
 {CANVAS} Dev Deployments offer extensive customization capabilities to accommodate diverse project requirements and deployment scenarios. You can define deployment configurations with fine-grained control over Kubernetes or OpenShift resources, providing the flexibility to tailor deployments to your exact specifications.
 
 [#1]
-== Creating a custom BAMOE Canvas Dev Deployment image
+== Creating a custom {CANVAS} Dev Deployment image
 
 For convenience, one of the deployment options in {CANVAS} allows the user to input a custom image and a custom command to start the application once the upload is complete.
 
@@ -19,7 +19,7 @@ For convenience, one of the deployment options in {CANVAS} allows the user to in
 . The image must expose port `8080`, and all services running on the container should listen to this port. This includes the `dev-deployment-upload-service`, which can be configured by setting the `DEV_DEPLOYMENT__UPLOAD_SERVICE_PORT` environment variable to `8080`.
 . After {CANVAS} uploads the assets to the `dev-deployment-upload-service` listening inside your image, and the service finishes unzipping and placing the files in the configured directory, it is expected that an application will start and provide an endpoint `/q/health` that responds with `HTTP 200` so that {CANVAS} can acknowledge that the application started successfully and is running.
 
-=== Example 1: Using the BAMOE Canvas Dev Deployment Base image
+=== Example 1: Using the {CANVAS} Dev Deployment Base image
 
 The `quay.io/bamoe/canvas-dev-deployment-base:{IMAGE_VERSION}` image is used as a base since it already has the `dev-deployment-upload-service` pre-configured.
 
@@ -27,7 +27,7 @@ The `quay.io/bamoe/canvas-dev-deployment-base:{IMAGE_VERSION}` image is used as 
 
 [source,docker,subs="+attributes"]
 ----
-# Set the base image with Java 21, Maven, and the dev-deployment-upload-service.
+# Set the base image with Java 25, Maven, and the dev-deployment-upload-service.
 FROM quay.io/bamoe/canvas-dev-deployment-base:{IMAGE_VERSION}
 
 # Start as root to get elevated access.
@@ -129,16 +129,16 @@ After creating the Containerfile, build and publish the image to your container 
 
 For the following steps, assume the image is tagged and pushed to `quay.io/myUserName/myDevDeploymentImage:latest`.
 
-When creating a Dev Deployment on {CANVAS}, this modal is displayed:
+When creating a Dev Deployment on {CANVAS}, this dialog is displayed:
 
-.Deploy modal
-image::tools/devDeployments/deployment-option-quarkus-blank-app.png["Deploy modal in {CANVAS} showing the default Quarkus Blank App option",width=720]
+.Deploy dialog
+image::tools/devDeployments/deployment-option-quarkus-blank-app.png["Deploy dialog in {CANVAS} showing the default Quarkus Blank App option",width=720]
 
 By default, it uses the pre-configured `Quarkus Blank App` option.
 To use the custom image, open the dropdown and select `Custom Image`.
 
 .Custom Image deployment option
-image::tools/devDeployments/deployment-option-custom-image.png["Deploy modal in {CANVAS} with the Custom Image deployment option selected",width=720]
+image::tools/devDeployments/deployment-option-custom-image.png["Deploy dialog in {CANVAS} with the Custom Image deployment option selected",width=720]
 
 Notice the `Docker Image` parameter; it must be changed to the custom image tag created (`quay.io/myUserName/myDevDeploymentImage:latest` in this example).
 
@@ -160,9 +160,9 @@ Because the Ingress controller is configured to use sub-paths for each Dev Deplo
 [#2]
 == Creating custom Dev Deployment options via user-defined YAMLs
 
-Custom Dev Deployment options give you complete control over how your business automation models deploy to Kubernetes or OpenShift clusters. Use custom Dev Deployment options when you need to match specific infrastructure requirements, comply with organizational standards, or support unique deployment scenarios.
+Custom Dev Deployment options give you complete control over how your business automation models are deployed to Kubernetes or OpenShift clusters. Use custom Dev Deployment options when you need to match specific infrastructure requirements, comply with organizational standards, or support unique deployment scenarios.
 
-Before creating your custom deployment option, understand the three key components used to create custom options:
+Three key components are used to create custom options:
 
 * Manifests: Standard Kubernetes YAML files that define your deployment resources.
 * Patches: JSON files that modify manifests dynamically at deploy time.
@@ -171,7 +171,7 @@ Before creating your custom deployment option, understand the three key componen
 
 === Setting up the directory structure
 
-Dev Deployment options are defined inside a Business Service project under the `.bamoe/dev-deployments/` directory. Each option consists of a subdirectory containing manifests, patches, and a descriptor file:
+Dev Deployment options are defined inside a _Business Service_ project under the `.bamoe/dev-deployments/` directory. Each option consists of a subdirectory containing manifests, patches, and a descriptor file:
 
 [source]
 ----
@@ -255,10 +255,9 @@ spec:
 * `tools.kie.org/health-status-url-template` — (Optional) If defined in option.json
 * `tools.kie.org/deployment-access-url-template` — (Optional) If defined in option.json
 
-These labels and annotations enable {CANVAS} to discover, list, and manage Dev Deployments in the cluster.
-
 NOTE: Unlike the automatically added labels and annotations, the `metadata.name` and `metadata.namespace` fields are set through token interpolation in your manifest YAML. You must include these tokens (`${{ $.devDeployment.uniqueName }}` and `${{ $.devDeployment.kubernetes.namespace }}`) in your custom manifests to ensure proper deployment identification and management.
 
+These labels and annotations enable {CANVAS} to discover, list, and manage Dev Deployments in the cluster.
 
 ==== Configuring the JSON Patches (patches/)
 
