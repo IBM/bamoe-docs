@@ -127,6 +127,8 @@ To upgrade safely:
 
 . Verify that all services function correctly after the upgrade
 
+In the Development environment you may have KIE Flyway enabled through the `kie.flyway.enabled` property so that when a new database schema version is detected it will automatically update. By default, KIE Flyway allows out-of-order migrations (`kie.flyway.out-of-order=true`) and if a migration with a version lower than the last applied one is found by Flyway, it will be applied. To enforce strict version ordering, set `kie.flyway.out-of-order=false` in your `application.properties`. Flyway will then fail if an out of order migration is detected.
+
 Avoid using KIE Flyway for automatic database schema migration in production environments. Instead, apply the scripts manually to maintain control and reduce the risk of issues.
 
 When updating your stateful Workflow databases to {PRODUCT_SHORT} {VERSION_RM}, be aware of the following database schema and runtime behavioral changes:

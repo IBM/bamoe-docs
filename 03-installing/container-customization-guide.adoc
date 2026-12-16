@@ -124,7 +124,7 @@ NOTE: The default image tags with no suffix, resolves to a JDK 25-based image. I
 
 When overriding Java based images, you must consider the following:
 
-* Base image provides both OS and Java runtime (e.g., ubi9/openjdk-25-runtime:1.20).
+* Base image provides both OS and Java runtime (e.g., ubi9/openjdk-25-runtime:1.24).
 * Changing base image version updates both OS and Java version.
 * JVM flags can optimize performance (-XX:+UseContainerSupport, -XX:MaxRAMPercentage=75.0).
 * Custom certificates must be imported into Java truststore using keytool.
@@ -380,7 +380,7 @@ The following table lists the placeholder values for the two container images th
 
 | `<java-base-image>` | `registry.access.redhat.com/ubi9/openjdk-25-runtime` | `registry.access.redhat.com/ubi9/openjdk-25-runtime` | `registry.access.redhat.com/ubi9/openjdk-25` | `registry.access.redhat.com/ubi9/openjdk-25` | `registry.access.redhat.com/ubi9/openjdk-25-runtime` 
 
-| `<version>` | `1.20`, etc. | ``1.20`, etc. | `1.20`, etc. | `1.20`, etc. | `1.20`, etc. 
+| `<version>` | `1.24`, etc. | ``1.24`, etc. | `1.24`, etc. | `1.24`, etc. | `1.24`, etc. 
 
 | `<application-directory>` | `kie-sandbox/bamoe_extended_services` | `mcp-server` | See detailed example | `home/kogito` | `deployments`
 
@@ -425,8 +425,8 @@ The following example Dockerfile shows how to customize the base image version t
 ----
 FROM quay.io/bamoe/extended-services:main AS source
 
-# Change to UBI 9 OpenJDK 21 runtime with different version
-FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:1.20
+# Change to UBI 9 OpenJDK 25 runtime with different version
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24
 
 # Copy application
 COPY --from=source --chown=1000:0 /kie-sandbox/bamoe_extended_services /kie-sandbox/bamoe_extended_services
@@ -783,7 +783,7 @@ The following shows a complete example of a custom Extended services image with 
 ----
 FROM quay.io/bamoe/extended-services:main AS source
 
-FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.20
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24
 
 # Copy enterprise CA certificates
 COPY corporate-ca-bundle.crt /tmp/corporate-ca.crt
