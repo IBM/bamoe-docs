@@ -1,8 +1,8 @@
-= Upgrading from 9.5.x
+= Upgrading from 9.6.x
 include::../_partials/attributes.adoc[]
 include::../_styles/images.adoc[]
 
-This section describes the steps you must take to upgrade your {PRODUCT_SHORT} installation and _Business Services_ projects developed in version {VERSION_95x}.
+This section describes the steps you must take to upgrade your {PRODUCT_SHORT} installation and _Business Services_ projects developed in version {VERSION_96x}.
 
 See xref:index.adoc[Upgrading from a previous version of {PRODUCT_SHORT}] if you are upgrading from a version prior to this.
 
@@ -28,13 +28,13 @@ To upgrade your {PRODUCT_SHORT} Dev environment to {VERSION}, you can use the De
 * {MVN_REPO}
 
 === Upgrade {CANVAS} and {MVN_REPO}
-Use the https://docs.openshift.com/container-platform/4.19/applications/deployments/route-based-deployment-strategies.html#deployments-blue-green_route-based-deployment-strategies[blue-green deployment strategy] for Maven artifacts to be available for both your current version and {PRODUCT_SHORT} version {VERSION_95X}.
+Use the https://docs.openshift.com/container-platform/4.19/applications/deployments/route-based-deployment-strategies.html#deployments-blue-green_route-based-deployment-strategies[blue-green deployment strategy] for Maven artifacts to be available for both your current version and {PRODUCT_SHORT} version {VERSION_97X}.
 
 Follow the steps in xref:../03-installing/development-environment.adoc[Installing → Dev Environment Helm chart] to install the new versions of the {MVN_REPO} and {CANVAS} containers.
 
 You can import projects into the newly installed version (see xref:../06-available-components/dev-environment/bamoe-canvas/importing-existing-projects.adoc[{CANVAS} → Importing existing projects]) as long as the DNS domains between installations are different. If the DNS domains between installations are the same, your imported projects automatically show up in the new installation when you open it in your browser.
 
-The {VERSION} version of {CANVAS} is a drop-in replacement for the {VERSION_95X} version. The projects you saved to your browser before the upgrade can simply be opened after installing the new version. 
+The {VERSION} version of {CANVAS} is a drop-in replacement for the {VERSION_96X} version. The projects you saved to your browser before the upgrade can simply be opened after installing the new version. 
 
 [NOTE]
 ====
@@ -61,7 +61,7 @@ The following tools are required to upgrade your _Business Service_ projects to 
 
 NOTE: If your _Business Service_ depends on JDK-internal APIs (for example, via `--add-opens` or `sun.misc.*`), use reflection on JDK internals, or rely on JDK 21-specific runtime behavior. Test their deployment against JDK 25 before upgrading to {PRODUCT_SHORT} {VERSION}. If you need to stay on JDK 21 you can use the `-jdk21` tagged variant of the images.
 
-Once your {PRODUCT_SHORT} Dev environment is upgraded, upgrading your _Business Service_ projects from {PRODUCT_SHORT} {VERSION_95X} to {PRODUCT_SHORT} version {VERSION} requires only minimal changes.
+Once your {PRODUCT_SHORT} Dev environment is upgraded, upgrading your _Business Service_ projects from {PRODUCT_SHORT} {VERSION_96X} to {PRODUCT_SHORT} version {VERSION} requires only minimal changes.
 
 The project structure is not changed, and updates only need to be made to the versions and the names of some dependencies and files. For example you will need to upgrade the {PRODUCT_SHORT} BOM in the project POM file to {BOM_VERSION}:
 
@@ -103,6 +103,8 @@ After upgrading your _Business Services_ source code, upgrade the components in 
 The {MANAGEMENT_CONSOLE} and {MCP_SERVER} component containers are available in the Runtime Helm charts for your selected offering (DMOE or PMOE).
 
 Install new versions of {MANAGEMENT_CONSOLE} and {MCP_SERVER}, by following the steps in xref:../03-installing/runtime-environment.adoc[Installing → Runtime Environment].
+
+To reconnect the same deployed _Business Services_ to the new {MANAGEMENT_CONSOLE} version, retrieve the information from the `RUNTIME_TOOLS_MANAGEMENT_CONSOLE_MANAGED_BUSINESS_SERVICES` environment variable or the `management-console.managedBusinessServices` Helm chart parameter, if you are upgrading with the Runtime Environment Helm chart. 
 
 If you have stateful workflows in your _Business Services_, complete Step 6 to update your database. If you only have DMN and DRL in your _Business Services_, you can now deploy your upgraded _Business Services_.
 
@@ -152,7 +154,7 @@ Once you have installed your Runtime environment and updated the database for an
 [#quarkus-333-breaking]
 == Breaking changes due to Quarkus framework updates
 
-The Quarkus version change is part of the {PRODUCT_SHORT} BOM. The changes and the actions you may need to take are described in the table below:
+The Quarkus version change is integrated directly in the {PRODUCT_SHORT} BOM. The changes and the actions you may need to take are described in the table below:
 
 [%header,cols=2]
 [%autowidth]
